@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Quicklight.Core</RootNamespace>
+    <!-- The web search server's source: publish.bat clones https://github.com/KusBeoms/browper here. -->
+    <BrowperDir>$(MSBuildThisFileDirectory)..\..\third_party\browper</BrowperDir>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Quicklight.Tests" />
@@ -9,6 +11,9 @@
     <!-- Everything (voidtools, MIT) travels inside Quicklight so file search needs no separate install. -->
     <EmbeddedResource Include="..\..\third_party\everything\Everything.exe" LogicalName="Quicklight.Everything.exe" />
     <EmbeddedResource Include="..\..\third_party\everything\License.txt" LogicalName="Quicklight.Everything.License.txt" />
+    <!-- browper travels inside too. publish.bat builds it; without it the app builds, with no web search. -->
+    <EmbeddedResource Include="$(BrowperDir)\build\Release\browper.exe" LogicalName="Quicklight.browper.exe" Condition="Exists('$(BrowperDir)\build\Release\browper.exe')" />
+    <EmbeddedResource Include="$(BrowperDir)\THIRD_PARTY_NOTICES.md" LogicalName="Quicklight.browper.THIRD_PARTY_NOTICES.md" Condition="Exists('$(BrowperDir)\THIRD_PARTY_NOTICES.md')" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />

@@ -190,6 +190,9 @@ public partial class MainWindow : Window
         Height = (work.Bottom - y) / scale;
         MakeTransparent();
         Show();
+        // Center again by the width the window really got: crossing to a monitor with another scale moves it, and Windows
+        // can cap a window wider than the screen (a narrow portrait one). The panel is still transparent here.
+        NativeUi.Move(Handle, work.Left + (work.Width - NativeUi.Bounds(Handle).Width) / 2, y);
         Activate();
         if (!NativeUi.ForceForeground(Handle))
         {
@@ -569,7 +572,7 @@ public partial class MainWindow : Window
         Scope.Files => "파일과 폴더 검색",
         Scope.Recent => "최근 파일과 폴더 — 입력해서 거르기",
         Scope.Clipboard => "클립보드 기록 — 입력해서 거르기",
-        _ => _settings.AiEnabled && Core.Ai.AiModel.IsAvailable ? "묻거나 검색" : "Quicklight 검색",
+        _ => _settings.AiReady ? "묻거나 검색" : "Quicklight 검색",
     };
 
     /// <summary>The chips under the search box show while the pointer is over it, and as long as a scope is on.</summary>
@@ -627,7 +630,7 @@ public partial class MainWindow : Window
             var fast = await SearchOffUiAsync(text, FileStage.None, expandSystemFolders, expandSystemFiles, kinds, token);
             if (fast is null) return;
             Render(WithAiFileRow(fast), keepSelection: false);
-            if (_settings.AiEnabled && Core.Ai.AiModel.IsAvailable && Ai is { } ai && Core.Ai.TranslateParser.Parse(_lastQuery) is { } tr)
+            if (_settings.AiReady && Ai is { } ai && Core.Ai.TranslateParser.Parse(_lastQuery) is { } tr)
             {
                 SearchResult Card(string title, string sub, string target) => new()
                 {
@@ -1332,7 +1335,7 @@ public partial class MainWindow : Window
     bool _clipAiResult;
     CancellationTokenSource? _clipAiCts;
 
-    bool ClipActionsAvailable => _settings.AiEnabled && Core.Ai.AiModel.IsAvailable && Ai is not null;
+    bool ClipActionsAvailable => _settings.AiReady && Ai is not null;
 
     /// <summary>Tab on a clipboard text entry shows its actions in place of the list; Tab again (or Esc, or typing) brings the list back.</summary>
     bool ToggleClipActions()
@@ -1657,7 +1660,7 @@ public partial class MainWindow : Window
     /// <summary>Adds the "Qutra로 파일 찾기" row below the top result for a file description (always for several words in the Files scope).</summary>
     IReadOnlyList<SearchResult> WithAiFileRow(IReadOnlyList<SearchResult> results)
     {
-        if (Ai is null || !_settings.AiEnabled || !Core.Ai.AiModel.IsAvailable) return results;
+        if (Ai is null || !_settings.AiReady) return results;
         if (!(Core.Ai.FileQueryDetector.IsFileQuery(_lastQuery) || _scope == Scope.Files && _lastQuery.Contains(' '))) return results;
         var row = new SearchResult { Title = "Qutra로 파일 찾기", Subtitle = _lastQuery, Kind = ResultKind.Command, Target = _lastQuery, Action = ActionType.AiFileSearch, Score = 0 };
         var list = results.ToList();
@@ -1786,7 +1789,7 @@ public partial class MainWindow : Window
     string _termCmd = "";
     readonly System.Text.StringBuilder _termOut = new();
 
-    bool TerminalAiReady => _settings.AiEnabled && Core.Ai.AiModel.IsAvailable && Ai is not null;
+    bool TerminalAiReady => _settings.AiReady && Ai is not null;
 
     async Task TerminalAskAiAsync(string input)
     {
@@ -2046,7 +2049,7 @@ public partial class MainWindow : Window
     }
 
 
-    bool CanSummarize(string path) => _settings.AiEnabled && Core.Ai.AiModel.IsAvailable && Ai is not null && File.Exists(path) && Core.Ai.DocumentText.Supports(path);
+    bool CanSummarize(string path) => _settings.AiReady && Ai is not null && File.Exists(path) && Core.Ai.DocumentText.Supports(path);
 
     /// <summary>The previewed file's path when Tab can summarize it now; null for an app, a folder, clipboard or no Qutra.</summary>
     string? SummarizablePath() => _previewOpen && _parts.Count == 0 && Selected?.Result.RevealPath is { } p && CanSummarize(p) ? p : null;

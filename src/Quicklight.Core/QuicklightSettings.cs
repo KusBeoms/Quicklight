@@ -53,8 +53,27 @@ public sealed class QuicklightSettings
     /// <summary>Qutra (the AI) on or off. Off: no "ask" result, a plain search placeholder, no model in memory. Independent of whether the model is installed.</summary>
     public bool AiEnabled { get; set; } = true;
 
+    /// <summary>Where Qutra's model runs: "local" (llama-server on this PC) or "openrouter" (OpenRouter's API; what Qutra reads leaves the PC).</summary>
+    public string AiProvider { get; set; } = "local";
+
+    /// <summary>The OpenRouter model id, e.g. "openrouter/auto".</summary>
+    public string OpenRouterModel { get; set; } = "openrouter/auto";
+
+    /// <summary>The OpenRouter API key, encrypted for this Windows user (the app encrypts and decrypts it; Core never reads it).</summary>
+    public string OpenRouterKey { get; set; } = "";
+
+    [JsonIgnore] public bool UsesOpenRouter => AiProvider == "openrouter";
+
+    /// <summary>Qutra is on and has something to answer with: the OpenRouter key and model, or the downloaded local model.</summary>
+    [JsonIgnore] public bool AiReady => AiEnabled && (UsesOpenRouter
+        ? !string.IsNullOrEmpty(OpenRouterKey) && !string.IsNullOrWhiteSpace(OpenRouterModel)
+        : Ai.AiModel.IsAvailable);
+
     /// <summary>The AI may operate other apps (clicks, typing) through agent-desktop once that is downloaded. Every action asks first.</summary>
     public bool ComputerControl { get; set; }
+
+    /// <summary>Qutra searches the web (through the bundled browper).</summary>
+    public bool WebSearch { get; set; } = true;
 
     /// <summary>How long past AI conversations are kept: "30d", "1y" or "forever" (pinned ones always stay).</summary>
     public string AiKeepConversations { get; set; } = "30d";

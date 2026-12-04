@@ -54,6 +54,17 @@ public class McpToolSourceTests
     }
 
     [Fact]
+    public async Task Without_web_search_rows_the_kind_is_neither_offered_nor_answered()
+    {
+        var engine = new SearchEngine(new QuicklightSettings(), new UsageStore(null), new AppProvider([]));
+        var source = new McpToolSource(new McpServer(engine, null, new McpServer.Options(WebSearchRows: false)));
+        Assert.DoesNotContain("\"web_search\"", Assert.Single(source.Tools, t => t.Name == "search").Schema.ToJsonString());
+        Assert.DoesNotContain("google", await source.CallAsync("search", new JsonObject { ["query"] = "날씨" }, default));
+        var kinds = new JsonObject { ["query"] = "날씨", ["kinds"] = new JsonArray("web_search") };
+        Assert.StartsWith("오류", await source.CallAsync("search", kinds, default));
+    }
+
+    [Fact]
     public void Describes_the_actions_in_korean()
     {
         var source = Create();

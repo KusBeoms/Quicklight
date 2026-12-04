@@ -96,7 +96,7 @@ static class Qutra
     public static async Task<(List<ItemResult> Items, double WarmUpMs)> RunAsync(InProcessSearch search, IReadOnlyList<Case> cases, int reps, Action<string> log)
     {
         var consent = new Consent();
-        var recorder = new Recorder(new McpToolSource(new McpServer(search.Engine, search.Everything, new McpServer.Options(AllowOpen: true))), consent);
+        var recorder = new Recorder(new McpToolSource(new McpServer(search.Engine, search.Everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))), consent);
         var store = new ConversationStore(null);
         using var session = new AiSession(store, [recorder], consent);
         var work = Path.Combine(Path.GetTempPath(), "ql-bench-qutra");

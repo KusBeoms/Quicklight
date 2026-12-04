@@ -36,6 +36,8 @@ public sealed partial class AgentDesktopTools : IAgentTools
         new("ui_launch", "프로그램을 실행합니다. 실행 파일의 전체 경로가 필요합니다.", Schema([("path", "string", "절대 경로")], "path"), false),
     ];
 
+    public int Priority => 90; // operating the screen is the last resort
+
     public IReadOnlyList<AgentTool> Tools => AgentDesktop.CheckAvailable() is null ? All : [];
 
     public async Task<string> CallAsync(string name, JsonObject args, CancellationToken ct)

@@ -50,7 +50,10 @@ public sealed class AiHost : IConsent, IDisposable
             rates: settings.CurrencyConversion ? SearchEngine.CreateRateStore() : null);
         var tools = new List<IAgentTools>
         {
-            new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
+            // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
+            // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
+            new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),
+            new WebSearchTools(() => settings.WebSearch),
             new ScreenTools(() => Context),
             new LauncherTools(ConfirmAsync),
             new FileOrganizerTools(this),
@@ -58,7 +61,9 @@ public sealed class AiHost : IConsent, IDisposable
         // Computer control is its own switch (settings); reading is automatic, every change asks first through this host.
         _control = new KillSwitchTools(new AgentDesktopTools(), messageWindow, () => settings.ComputerControl, Cancel);
         tools.Add(_control);
-        Session = new AiSession(Store, tools, this);
+        Session = new AiSession(Store, tools, this, remote: () => settings.UsesOpenRouter
+            ? new RemoteModel(Secret.Unprotect(settings.OpenRouterKey), settings.OpenRouterModel.Trim())
+            : null);
         Session.StateChanged += s => _ui.BeginInvoke(() =>
         {
             State = s;
@@ -69,10 +74,10 @@ public sealed class AiHost : IConsent, IDisposable
 
     public bool IsBusy => BusyConversation is not null;
 
-    /// <summary>Settings changed: with Qutra off the model leaves memory at once.</summary>
+    /// <summary>Settings changed: with Qutra off or on OpenRouter the local model leaves memory at once.</summary>
     public void ApplySettings()
     {
-        if (!_settings.AiEnabled) Session.Stop();
+        if (!_settings.AiEnabled || _settings.UsesOpenRouter) Session.Stop();
         PurgeOld();
     }
 
@@ -92,7 +97,7 @@ public sealed class AiHost : IConsent, IDisposable
     public bool Ask(string question, Rect origin, IntPtr returnTo, Brush capsuleTint)
     {
         if (IsBusy) return false;
-        if (!_settings.AiEnabled || !AiModel.IsAvailable) { NotAvailable(); return false; }
+        if (!_settings.AiReady) { NotAvailable(); return false; }
         var conv = Store.Create();
         _answer ??= new AnswerWindow(this);
         _answer.Begin(conv, question, origin, returnTo, capsuleTint);
@@ -130,7 +135,7 @@ public sealed class AiHost : IConsent, IDisposable
     /// <summary>Files or text chosen elsewhere: the answer panel opens with them attached, ready for the question.</summary>
     public void Compose(IEnumerable<string> paths, string? draft, IntPtr returnTo)
     {
-        if (!_settings.AiEnabled || !AiModel.IsAvailable) { NotAvailable(); return; }
+        if (!_settings.AiReady) { NotAvailable(); return; }
         _answer ??= new AnswerWindow(this);
         _answer.Compose(paths, draft, returnTo);
     }
@@ -148,7 +153,7 @@ public sealed class AiHost : IConsent, IDisposable
     public void CaptureContext(IntPtr foreground)
     {
         Context = null;
-        if (!_settings.AiEnabled || !AiModel.IsAvailable) return;
+        if (!_settings.AiReady) return;
         int gen = Interlocked.Increment(ref _captureGen);
         Task.Run(() => ScreenTools.Capture(foreground)).ContinueWith(t =>
         {
@@ -156,8 +161,9 @@ public sealed class AiHost : IConsent, IDisposable
         });
     }
 
-    static void NotAvailable() =>
-        MessageBox.Show("Qutra를 쓰려면 설정에서 모델을 내려받아야 합니다 (RAM 64GB 이상).", "Quicklight", MessageBoxButton.OK, MessageBoxImage.Information);
+    void NotAvailable() =>
+        MessageBox.Show(_settings.UsesOpenRouter ? "Qutra를 쓰려면 설정에서 OpenRouter API 키와 모델을 입력해야 합니다."
+                : "Qutra를 쓰려면 설정에서 모델을 내려받거나 (RAM 64GB 이상) OpenRouter를 연결해야 합니다.", "Quicklight", MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ---------- windows ----------
 
@@ -255,6 +261,8 @@ public sealed class AiHost : IConsent, IDisposable
         int _running;
 
         public IReadOnlyList<AgentTool> Tools => enabled() ? inner.Tools : [];
+
+        public int Priority => inner.Priority;
 
         public string Describe(string name, JsonObject args) => inner.Describe(name, args);
 

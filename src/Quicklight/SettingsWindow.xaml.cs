@@ -46,6 +46,7 @@ public partial class SettingsWindow : Window
         RefreshControl();
         RefreshPdf();
         Fill(s);
+        OpenRouterKey.Password = Secret.Unprotect(s.OpenRouterKey); // here, not in Fill: "back to defaults" keeps the key
         Snippets.ItemsSource = _snippets = new(s.Snippets.Select(p => new Row { A = p.Key, B = p.Value }));
         Commands.ItemsSource = _commands = new(s.Commands.Select(c => new Row
         {
@@ -61,6 +62,8 @@ public partial class SettingsWindow : Window
         (s.AiOpenWith == "new" ? OpenNew : OpenRecent).IsChecked = true;
         ExplorerMenu.IsChecked = s.ExplorerMenu;
         AiEnabled.IsChecked = s.AiEnabled;
+        (s.UsesOpenRouter ? ProviderOpenRouter : ProviderLocal).IsChecked = true;
+        OpenRouterModel.Text = s.OpenRouterModel;
         ComputerControl.IsChecked = s.ComputerControl;
         HangulHotkey.IsChecked = s.HangulHotkey;
         (s.Theme switch { "dark" => ThemeDark, "light" => ThemeLight, _ => ThemeSystem }).IsChecked = true;
@@ -76,6 +79,7 @@ public partial class SettingsWindow : Window
         DemotedPaths.Text = string.Join(Environment.NewLine, s.DemotedPaths);
         ExcludedPaths.Text = string.Join(Environment.NewLine, s.ExcludedPaths);
         WebSearchUrl.Text = s.WebSearchUrl;
+        WebSearch.IsChecked = s.WebSearch;
         CurrencyConversion.IsChecked = s.CurrencyConversion;
         DefaultCurrency.Text = s.DefaultCurrency;
 
@@ -98,7 +102,11 @@ public partial class SettingsWindow : Window
         s.AiOpenWith = OpenNew.IsChecked == true ? "new" : "recent";
         s.ExplorerMenu = ExplorerMenu.IsChecked == true;
         s.AiEnabled = AiEnabled.IsChecked == true;
+        s.AiProvider = ProviderOpenRouter.IsChecked == true ? "openrouter" : "local";
+        s.OpenRouterModel = OpenRouterModel.Text.Trim() is { Length: > 0 } model ? model : new QuicklightSettings().OpenRouterModel;
+        s.OpenRouterKey = Secret.Protect(OpenRouterKey.Password.Trim());
         s.ComputerControl = ComputerControl.IsChecked == true;
+        s.WebSearch = WebSearch.IsChecked == true;
         s.HangulHotkey = HangulHotkey.IsChecked == true;
         s.Theme = ThemeDark.IsChecked == true ? "dark" : ThemeLight.IsChecked == true ? "light" : "system";
         s.Backdrop = BackdropSolid.IsChecked == true ? "solid" : "acrylic";

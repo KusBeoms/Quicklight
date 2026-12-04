@@ -85,6 +85,31 @@
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
         </Style>
 
+        <!-- A TextBox that hides what is typed (the API key). -->
+        <Style TargetType="PasswordBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource GlyphBackBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <BooleanToVisibilityConverter x:Key="Visible" />
+
         <!-- On/off switch. -->
         <Style TargetType="CheckBox">
             <Setter Property="ToolTipService.InitialShowDelay" Value="150" />
@@ -309,8 +334,33 @@
                     <StackPanel>
                         <CheckBox x:Name="AiEnabled" Content="Qutra 사용" ToolTip="끄면 검색창은 일반 검색만" />
 
+                        <!-- Which model answers -->
+                        <DockPanel Style="{StaticResource Line}">
+                            <Border DockPanel.Dock="Right" Style="{StaticResource Segments}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ProviderLocal" GroupName="Provider" Content="로컬 모델" />
+                                    <RadioButton x:Name="ProviderOpenRouter" GroupName="Provider" Content="OpenRouter" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="연결" VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <!-- OpenRouter -->
+                        <StackPanel Visibility="{Binding IsChecked, ElementName=ProviderOpenRouter, Converter={StaticResource Visible}}">
+                            <StackPanel Margin="0,8">
+                                <TextBlock Text="API 키" Style="{StaticResource Tip}" ToolTip="openrouter.ai/keys 에서 발급. 암호화해 저장" Margin="0,0,0,6" />
+                                <PasswordBox x:Name="OpenRouterKey" />
+                            </StackPanel>
+                            <StackPanel Margin="0,8">
+                                <TextBlock Text="모델 ID" Style="{StaticResource Tip}" ToolTip="openrouter.ai/models 의 ID. 도구(tools)를 지원하는 모델. openrouter/auto 는 자동 선택" Margin="0,0,0,6" />
+                                <TextBox x:Name="OpenRouterModel" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                       Text="질문, 첨부 파일, Qutra가 읽은 파일과 화면 내용이 OpenRouter로 전송되고 요금이 나갈 수 있음" />
+                        </StackPanel>
+
                         <!-- The model -->
-                        <StackPanel Margin="0,8,0,4">
+                        <StackPanel Margin="0,8,0,4" Visibility="{Binding IsChecked, ElementName=ProviderLocal, Converter={StaticResource Visible}}">
                             <TextBlock Text="모델" Style="{StaticResource Tip}" ToolTip="이 PC에서만 실행. 약 6GB, RAM 64GB 이상 (MCP 서버는 RAM 무관)" />
                             <TextBlock x:Name="AiStatus" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}" />
                             <ProgressBar x:Name="AiProgress" Height="6" Minimum="0" Maximum="1" Margin="0,8,0,0" Visibility="Collapsed" />
@@ -353,6 +403,7 @@
                                 </Style>
                             </StackPanel.Style>
                             <CheckBox x:Name="ComputerControl" Content="컴퓨터 제어 사용" />
+                            <CheckBox x:Name="WebSearch" Content="웹 검색 사용" ToolTip="DuckDuckGo로 검색, 막히면 Bing" />
                             <DockPanel Style="{StaticResource Line}">
                                 <Border DockPanel.Dock="Right" Style="{StaticResource Segments}">
                                     <StackPanel Orientation="Horizontal">

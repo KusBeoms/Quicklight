@@ -9,8 +9,11 @@ using System.Text.RegularExpressions;
 
 namespace Quicklight.Core.Ai;
 
+/// <summary>A model on OpenRouter, used instead of the local one.</summary>
+public sealed record RemoteModel(string Key, string Model);
+
 /// <summary>
-/// A chat with the downloaded model. llama-server runs hidden on a local port while the AI is in use and ends after a
+/// A chat with the downloaded model, or with one on OpenRouter (<see cref="RemoteModel"/>). Locally, llama-server runs hidden on a local port while the AI is in use and ends after a
 /// while idle (it holds the whole model in RAM) or when Quicklight ends. A question runs a tool loop: the model may call
 /// tools (search, computer control); read-only ones run at once, the rest only after the user agrees.
 /// </summary>
@@ -34,12 +37,17 @@ public sealed partial class AiSession : IDisposable
     Process? _server;
     volatile bool _ready; // the server answered /health since it started
     string _baseUrl = "http://fake.invalid";
+    const string OpenRouterUrl = "https://openrouter.ai/api/v1";
+    readonly Func<RemoteModel?> _remote;
+    RemoteModel? _active; // what the request holding the gate talks to (null: local), so a settings change never splits one
+    (string Model, bool Images)? _seen;
 
     /// <summary>The running server was started with the vision projector, so images can be sent as pictures.</summary>
     internal bool Vision { get; set; }
 
-    public AiSession(ConversationStore store, IEnumerable<IAgentTools> tools, IConsent? consent, HttpMessageHandler? handler = null)
+    public AiSession(ConversationStore store, IEnumerable<IAgentTools> tools, IConsent? consent, HttpMessageHandler? handler = null, Func<RemoteModel?>? remote = null)
     {
+        _remote = remote ?? (() => null);
         _store = store;
         _tools = tools.ToList();
         _consent = consent;
@@ -52,7 +60,7 @@ public sealed partial class AiSession : IDisposable
     public event Action<AiState>? StateChanged;
 
     /// <summary>Loads the model ahead of the first question so it answers sooner.</summary>
-    public Task WarmUpAsync() => _fake || AiModel.IsAvailable ? RunAsync(() => Task.FromResult(0), default) : Task.CompletedTask;
+    public Task WarmUpAsync() => _fake || (_remote() is null && AiModel.IsAvailable) ? RunAsync(() => Task.FromResult(0), default) : Task.CompletedTask;
 
     /// <summary>Adds the question to <paramref name="conv"/>, lets the model answer (using tools), adds and returns the answer.</summary>
     public Task<ChatMessage> AskAsync(Conversation conv, string text, IReadOnlyList<Attachment>? attachments, CancellationToken ct) =>
@@ -60,7 +68,7 @@ public sealed partial class AiSession : IDisposable
 
     async Task<ChatMessage> AskCoreAsync(Conversation conv, string text, IReadOnlyList<Attachment>? attachments, CancellationToken ct)
     {
-        bool loading = !_fake && !_ready;
+        bool loading = !_fake && !_ready && _remote() is null;
         Raise(loading ? AiState.Loading : AiState.Working); // Loading: the model is still being read into memory
         _store.Add(conv, new ChatMessage { Role = ChatRole.User, Text = text, Attachments = attachments?.ToList() ?? [] });
         try
@@ -125,6 +133,7 @@ public sealed partial class AiSession : IDisposable
         try
         {
             _idle.Change(Timeout.Infinite, Timeout.Infinite);
+            _active = _remote();
             await EnsureStartedAsync(ct);
             return await work();
         }
@@ -140,7 +149,7 @@ public sealed partial class AiSession : IDisposable
     {
         // Asked again each question: a tool set can come and go (computer control is unusable once Windows blocks it).
         var tools = new Dictionary<string, (IAgentTools Source, AgentTool Tool)>();
-        foreach (var t in _tools) foreach (var x in t.Tools) tools.TryAdd(x.Name, (t, x)); // the first one wins
+        foreach (var t in _tools.OrderBy(t => t.Priority)) foreach (var x in t.Tools) tools.TryAdd(x.Name, (t, x)); // the first one wins
         var messages = BuildMessages(conv);
         var toolsJson = ToolsJson(tools.Values.Select(x => x.Tool).ToList());
         for (int step = 0; step < MaxSteps; step++)
@@ -150,7 +159,10 @@ public sealed partial class AiSession : IDisposable
             if (message["tool_calls"] is not JsonArray { Count: > 0 } calls)
                 return new ChatMessage { Role = ChatRole.Assistant, Text = Think().Replace(message["content"]?.GetValue<string>() ?? "", "").Trim() };
 
-            messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = message["content"]?.GetValue<string>() ?? "", ["tool_calls"] = calls.DeepClone() });
+            var asked = new JsonObject { ["role"] = "assistant", ["content"] = message["content"]?.GetValue<string>() ?? "", ["tool_calls"] = calls.DeepClone() };
+            // Some models on OpenRouter (Gemini, Claude with thinking) reject the tool result unless their reasoning comes back with the call.
+            if (message["reasoning_details"] is { } reasoning) asked["reasoning_details"] = reasoning.DeepClone();
+            messages.Add(asked);
             var fetched = new List<string>(); // pictures a tool took (a capture of the screen)
             foreach (var call in calls)
             {
@@ -302,7 +314,7 @@ public sealed partial class AiSession : IDisposable
 
     JsonArray BuildMessages(Conversation conv)
     {
-        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = Prompts.Chat } };
+        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = _active is null ? Prompts.Chat : Prompts.ChatRemote } };
         var recent = conv.Messages.Where(m => !m.IsError).TakeLast(KeepMessages).ToList();
         for (int i = 0; i < recent.Count; i++)
         {
@@ -380,26 +392,60 @@ public sealed partial class AiSession : IDisposable
             messages.WriteTo(w);
             w.WriteBoolean("stream", false);
             w.WriteNumber("temperature", 0.7);
-            w.WriteNumber("max_tokens", 2048);
-            w.WritePropertyName("chat_template_kwargs"); // the answer, not the model's reasoning, and sooner
-            w.WriteStartObject();
-            w.WriteBoolean("enable_thinking", false);
-            w.WriteEndObject();
+            if (_active is { } model)
+            {
+                w.WriteString("model", model.Model);
+                w.WriteNumber("max_tokens", 8192); // a reasoning model spends part of this before it answers
+            }
+            else
+            {
+                w.WriteNumber("max_tokens", 2048);
+                w.WritePropertyName("chat_template_kwargs"); // the answer, not the model's reasoning, and sooner
+                w.WriteStartObject();
+                w.WriteBoolean("enable_thinking", false);
+                w.WriteEndObject();
+            }
             if (tools is not null) { w.WritePropertyName("tools"); tools.WriteTo(w); }
             w.WriteEndObject();
         }
         var content = new ByteArrayContent(ms.GetBuffer(), 0, (int)ms.Length);
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
-        using var resp = await _http.PostAsync($"{_baseUrl}/v1/chat/completions", content, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, _active is null ? $"{_baseUrl}/v1/chat/completions" : $"{OpenRouterUrl}/chat/completions") { Content = content };
+        if (_active is { } remote) req.Headers.Authorization = new("Bearer", remote.Key);
+        using var resp = await _http.SendAsync(req, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
         {
             Log.Error($"ai server {(int)resp.StatusCode}: {(json.Length > 300 ? json[..300] : json)}");
-            throw new InvalidOperationException($"AI 서버 오류 {(int)resp.StatusCode}");
+            // OpenRouter says why (a wrong key, no credit, an unknown model): the user is the one who can fix it.
+            throw new InvalidOperationException(_active is null ? $"AI 서버 오류 {(int)resp.StatusCode}" : $"OpenRouter 오류 {(int)resp.StatusCode}: {ErrorMessage(json)}");
         }
         var root = JsonNode.Parse(json);
         LastTimings = root?["timings"] as JsonObject; // llama-server: prompt_ms, predicted_ms, predicted_per_second … (the benchmark reads it)
-        return root?["choices"]?[0]?["message"] as JsonObject ?? throw new InvalidOperationException("AI 서버 응답을 읽지 못했습니다.");
+        return (root?["choices"] as JsonArray)?.FirstOrDefault()?["message"] as JsonObject
+            ?? throw new InvalidOperationException(_active is not null && ErrorMessage(json) is { Length: > 0 } why ? "OpenRouter 오류: " + why : "AI 서버 응답을 읽지 못했습니다.");
+    }
+
+    /// <summary>The "error.message" of a response body, or "".</summary>
+    static string ErrorMessage(string json)
+    {
+        try { return JsonNode.Parse(json)?["error"]?["message"]?.ToString() ?? ""; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return ""; } // not JSON, or not that shape
+    }
+
+    /// <summary>Whether the OpenRouter model takes pictures, from the public model list; asked once per model.</summary>
+    async Task<bool> SeesImagesAsync(string model, CancellationToken ct)
+    {
+        if (_seen is { } seen && seen.Model == model) return seen.Images;
+        try
+        {
+            var list = JsonNode.Parse(await _http.GetStringAsync($"{OpenRouterUrl}/models", ct))?["data"] as JsonArray;
+            var entry = list?.FirstOrDefault(m => m?["id"]?.ToString() == model);
+            bool images = entry?["architecture"]?["input_modalities"] is JsonArray inputs && inputs.Any(x => x?.ToString() == "image");
+            _seen = (model, images);
+            return images;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException) { return false; } // pictures go as paths this time
     }
 
     /// <summary>llama-server's timings for the last model call, or null (a fake handler, an old server).</summary>
@@ -410,6 +456,15 @@ public sealed partial class AiSession : IDisposable
 
     async Task EnsureStartedAsync(CancellationToken ct)
     {
+        if (_active is { } remote)
+        {
+            if (remote.Key.Length == 0 || remote.Model.Length == 0) throw new InvalidOperationException("설정에서 OpenRouter API 키와 모델을 입력하세요.");
+            if (_fake) return;
+            Stop(); // a local model from before the switch leaves memory
+            _http.DefaultRequestHeaders.Authorization = null; // its key is not OpenRouter's business
+            Vision = await SeesImagesAsync(remote.Model, ct);
+            return;
+        }
         if (_fake) return;
         var p = _server;
         if (p is { HasExited: false } && _ready) return;

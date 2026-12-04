@@ -14,12 +14,15 @@ namespace Quicklight.Mcp;
 /// </summary>
 public sealed class McpServer(SearchEngine engine, EverythingClient? everything, McpServer.Options options)
 {
-    public sealed record Options(bool AllowOpen = true, Action<string>? Opener = null, Action<string>? Revealer = null);
+    /// <param name="WebSearchRows">False for Qutra: `search` leaves out the "search in the browser" rows.</param>
+    public sealed record Options(bool AllowOpen = true, Action<string>? Opener = null, Action<string>? Revealer = null, bool WebSearchRows = true);
 
     public const string LatestProtocol = "2025-06-18";
     static readonly string[] SupportedProtocols = [LatestProtocol, "2025-03-26", "2024-11-05"];
 
     static readonly string[] KindNames = Enum.GetNames<ResultKind>().Select(ToSnake).ToArray();
+
+    IEnumerable<string> Kinds => options.WebSearchRows ? KindNames : KindNames.Where(k => k != ToSnake(nameof(ResultKind.WebSearch)));
 
     readonly Task _warmUp = engine.WarmUpAsync();
 
@@ -79,7 +82,7 @@ public sealed class McpServer(SearchEngine engine, EverythingClient? everything,
                     {
                         ["type"] = "array",
                         ["description"] = "Only return these kinds.",
-                        ["items"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(KindNames.Select(k => (JsonNode)k).ToArray()) },
+                        ["items"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(Kinds.Select(k => (JsonNode)k).ToArray()) },
                     },
                 }, ["query"], readOnly: true),
             Tool("search_files", "Search files and folders by name with the Everything index. Supports Everything syntax: wildcards (*.pdf), ext:pdf;docx, dm:today, dm:last7days, size:>10mb, folder:, file:, parent:C:\\path, \"exact phrase\", | for OR, ! for NOT.",
@@ -163,12 +166,14 @@ public sealed class McpServer(SearchEngine engine, EverythingClient? everything,
             {
                 var s = Str(k) ?? "";
                 var match = Enum.GetValues<ResultKind>().FirstOrDefault(v => ToSnake(v.ToString()) == s || v.ToString().Equals(s, StringComparison.OrdinalIgnoreCase), (ResultKind)(-1));
-                if ((int)match < 0) throw new ToolException($"Unknown kind '{s}'. Use one of: {string.Join(", ", KindNames)}");
+                if ((int)match < 0 || !options.WebSearchRows && match == ResultKind.WebSearch) // an empty answer would have a model ask again and again
+                    throw new ToolException($"Unknown kind '{s}'. Use one of: {string.Join(", ", Kinds)}");
                 kinds.Add(match);
             }
         }
         await _warmUp;
         var results = await engine.SearchAsync(query, limit, ct, kinds);
+        if (!options.WebSearchRows) results = results.Where(r => r.Kind != ResultKind.WebSearch).ToList();
         var items = new JsonArray();
         foreach (var r in results)
         {

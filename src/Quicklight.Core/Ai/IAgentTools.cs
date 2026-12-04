@@ -11,6 +11,9 @@ public interface IAgentTools
 {
     IReadOnlyList<AgentTool> Tools { get; }
 
+    /// <summary>Lower comes first in the list the model sees, and the model is told to use the first that can do the job.</summary>
+    int Priority => 50;
+
     /// <summary>The result as text for the model. Failures are returned as text too, so the model can react to them.</summary>
     Task<string> CallAsync(string name, JsonObject args, CancellationToken ct);
 

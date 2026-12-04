@@ -67,7 +67,7 @@ public sealed class SearchEngine : IDisposable
         {
             _providers.Add(new WindowProvider());
             _providers.Add(new TimerProvider());
-            _providers.Add(new Ai.AskAiProvider(() => settings.AiEnabled && Ai.AiModel.IsAvailable));
+            _providers.Add(new Ai.AskAiProvider(() => settings.AiReady));
         }
         if (everything is not null) _providers.Add(new EverythingProvider(everything, settings));
         Rates = rates;
