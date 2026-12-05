@@ -24,10 +24,11 @@ sealed class Recorder(McpToolSource mcp, IConsent consent) : IAgentTools
 
     readonly LauncherTools _launcher = new();
     readonly FileOrganizerTools _organizer = new(consent);
+    readonly DesktopTools _desktop = new(); // never called for real: Recorder answers every one
     public List<Call> Calls { get; } = [];
     public Case? Current { get; set; }
 
-    public IReadOnlyList<AgentTool> Tools => [.. mcp.Tools, .. _launcher.Tools, .. _organizer.Tools, .. Screen];
+    public IReadOnlyList<AgentTool> Tools => [.. mcp.Tools, .. _launcher.Tools, .. _organizer.Tools, .. _desktop.Tools, .. Screen];
 
     public async Task<string> CallAsync(string name, JsonObject args, CancellationToken ct)
     {

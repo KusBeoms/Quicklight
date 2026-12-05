@@ -103,4 +103,30 @@ public sealed class WindowProvider : IResultProvider
         if (Win32.IsIconic(h)) Win32.ShowWindow(h, Win32.SW_RESTORE);
         Win32.SetForegroundWindow(h);
     }
+
+    /// <summary>"focus", "maximize", "minimize", or half of the window's monitor: "left", "right", "top", "bottom".</summary>
+    public static void Arrange(long handle, string place)
+    {
+        var h = new IntPtr(handle);
+        if (!Win32.IsWindow(h)) throw new InvalidOperationException("창이 이미 닫혔습니다.");
+        if (place == "focus") { Activate(handle); return; }
+        if (place == "minimize") { Win32.ShowWindow(h, Win32.SW_MINIMIZE); return; }
+        if (place == "maximize") { Win32.ShowWindow(h, Win32.SW_MAXIMIZE); Win32.SetForegroundWindow(h); return; }
+        Win32.ShowWindow(h, Win32.SW_RESTORE);
+        var monitor = new Win32.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFO>() };
+        if (!Win32.GetMonitorInfo(Win32.MonitorFromWindow(h, 2 /* nearest */), ref monitor)) throw new InvalidOperationException("모니터를 알 수 없습니다.");
+        var work = monitor.rcWork;
+        int midX = (work.Left + work.Right) / 2, midY = (work.Top + work.Bottom) / 2;
+        int l = place == "right" ? midX : work.Left, r = place == "left" ? midX : work.Right;
+        int t = place == "bottom" ? midY : work.Top, b = place == "top" ? midY : work.Bottom;
+        // Windows 10/11 windows have an invisible resize border: widen by it so two halves meet.
+        if (Win32.GetWindowRect(h, out var outer) && Win32.DwmGetWindowAttribute(h, 9 /* extended frame bounds */, out Win32.RECT seen, 16) == 0)
+        {
+            l -= seen.Left - outer.Left; t -= seen.Top - outer.Top;
+            r += outer.Right - seen.Right; b += outer.Bottom - seen.Bottom;
+        }
+        if (!Win32.SetWindowPos(h, IntPtr.Zero, l, t, r - l, b - t, 0x0004 /* no z-order change */))
+            throw new InvalidOperationException("이 창은 옮길 수 없습니다 (관리자 권한 앱일 수 있습니다).");
+        Win32.SetForegroundWindow(h);
+    }
 }

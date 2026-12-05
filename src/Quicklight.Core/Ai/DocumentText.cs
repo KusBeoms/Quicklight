@@ -17,13 +17,13 @@ public static class DocumentText
 
     static bool IsPdf(string path) => Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
 
-    public static string? Extract(string path)
+    public static string? Extract(string path, int max = MaxChars)
     {
         try
         {
-            if (FileTypeLabel.IsPlainText(path)) return Usable(ReadText(path));
+            if (FileTypeLabel.IsPlainText(path)) return Usable(ReadText(path, max), max);
             if (!Supports(path)) return null;
-            if (IsPdf(path)) return Usable(PdfText.Extract(path, MaxChars) ?? "");
+            if (IsPdf(path)) return Usable(PdfText.Extract(path, max) ?? "", max);
             string ext = Path.GetExtension(path).ToLowerInvariant();
             using var zip = ZipFile.OpenRead(path);
             var sb = new StringBuilder();
@@ -32,9 +32,9 @@ public static class DocumentText
             {
                 using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
                 sb.Append(StripXml(reader.ReadToEnd())).Append('\n');
-                if (sb.Length >= MaxChars) break;
+                if (sb.Length >= max) break;
             }
-            return Usable(sb.ToString());
+            return Usable(sb.ToString(), max);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
@@ -51,10 +51,10 @@ public static class DocumentText
     };
 
     // ponytail: UTF-8 (or BOM) only; a CP949 text file comes out garbled. Add the fallback from ReadTextHead when it matters.
-    static string ReadText(string path)
+    static string ReadText(string path, int max)
     {
         using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var buffer = new char[MaxChars];
+        var buffer = new char[max];
         int n = reader.ReadBlock(buffer, 0, buffer.Length);
         return new string(buffer, 0, n);
     }
@@ -66,9 +66,9 @@ public static class DocumentText
         return WebUtility.HtmlDecode(s);
     }
 
-    static string? Usable(string text)
+    static string? Usable(string text, int max)
     {
-        string t = text.Length > MaxChars ? text[..MaxChars] : text;
+        string t = text.Length > max ? text[..max] : text;
         return string.IsNullOrWhiteSpace(t) ? null : t;
     }
 }

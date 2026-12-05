@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Quicklight.Core.Everything;
 
 namespace Quicklight.Core.Ai;
@@ -10,9 +11,10 @@ namespace Quicklight.Core.Ai;
 /// <summary>
 /// Web search for Qutra through browper (https://github.com/KusBeoms/browper), a C++ MCP server that travels inside
 /// Quicklight: no browser, nothing to install. It searches and reads the top pages; the model gives only search words,
-/// so every page read is an address the search itself returned.
+/// so every page read is an address the search itself returned. read_page opens one page, and only an address the user
+/// typed or selected: an address the model made up could carry what it has read to a server.
 /// </summary>
-public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = null) : IAgentTools
+public sealed partial class WebSearchTools(Func<bool> enabled, Func<string?>? server = null, Func<IEnumerable<string>>? userTexts = null) : IAgentTools
 {
     const string ToolName = "web_search";
     const string ExeResource = "Quicklight.browper.exe";
@@ -34,18 +36,40 @@ public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = n
             ["required"] = new JsonArray("query"),
         }, ReadOnly: true);
 
+    static readonly AgentTool ReadPage = new("read_page",
+        "Read one web page whose address the user typed or selected (\"summarize this link\"). It cannot open other addresses; use web_search for those.",
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject { ["url"] = new JsonObject { ["type"] = "string", ["description"] = "The address, exactly as the user wrote it." } },
+            ["required"] = new JsonArray("url"),
+        }, ReadOnly: true);
+
     // Offered even when it cannot work: the model then says why instead of looking for another way.
-    public IReadOnlyList<AgentTool> Tools => enabled() ? [Search] : [];
+    public IReadOnlyList<AgentTool> Tools => !enabled() ? [] : userTexts is null ? [Search] : [Search, ReadPage];
 
     public int Priority => 0;
 
-    public string Describe(string name, JsonObject args) => "웹 검색";
+    public string Describe(string name, JsonObject args) => name == "read_page" ? "웹 페이지 읽기" : "웹 검색";
 
     public async Task<string> CallAsync(string name, JsonObject args, CancellationToken ct)
     {
-        if (args["query"] is not JsonValue q || !q.TryGetValue<string>(out var query) || string.IsNullOrWhiteSpace(query)) return "오류: 'query'가 필요합니다.";
-        var call = new JsonObject { ["query"] = query, ["maxChars"] = MaxChars };
-        if (args["maxAge"] is JsonValue a && a.TryGetValue<string>(out var age) && age is "1d" or "7d" or "1m" or "1y") call["maxAge"] = age;
+        string tool = ToolName;
+        JsonObject call;
+        if (name == "read_page")
+        {
+            if (args["url"] is not JsonValue u || !u.TryGetValue<string>(out var url) || string.IsNullOrWhiteSpace(url)) return "오류: 'url'이 필요합니다.";
+            url = url.Trim();
+            if (userTexts is null || !UserGave(userTexts(), url)) return "오류: 사용자가 쓰거나 선택한 주소만 읽을 수 있습니다.";
+            tool = "fetch_url";
+            call = new JsonObject { ["url"] = url.Contains("://") ? url : "https://" + url, ["maxChars"] = MaxChars };
+        }
+        else
+        {
+            if (args["query"] is not JsonValue q || !q.TryGetValue<string>(out var query) || string.IsNullOrWhiteSpace(query)) return "오류: 'query'가 필요합니다.";
+            call = new JsonObject { ["query"] = query, ["maxChars"] = MaxChars };
+            if (args["maxAge"] is JsonValue a && a.TryGetValue<string>(out var age) && age is "1d" or "7d" or "1m" or "1y") call["maxAge"] = age;
+        }
 
         Process process;
         try
@@ -74,7 +98,7 @@ public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = n
         {
             // Killing the process ends the pending read; a token alone does not interrupt a pipe read.
             using var kill = timeout.Token.Register(() => Kill(process));
-            var result = await ExchangeAsync(process.StandardInput, process.StandardOutput, call);
+            var result = await ExchangeAsync(process.StandardInput, process.StandardOutput, call, tool);
             ct.ThrowIfCancellationRequested();
             if (result is not null) return result;
             if (timeout.IsCancellationRequested) return "오류: 웹 검색이 너무 오래 걸려 중단했습니다.";
@@ -88,6 +112,29 @@ public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = n
         }
         finally { Kill(process); }
     }
+
+    /// <summary>Whether <paramref name="url"/> is one of the addresses in what the user wrote (a scheme or a last "/" aside; Korean words stuck to it are fine).</summary>
+    internal static bool UserGave(IEnumerable<string> texts, string url)
+    {
+        static string Bare(string s) => Scheme().Replace(s, "").TrimEnd('/');
+        var want = Bare(url);
+        if (url.Any(char.IsWhiteSpace) || !want.Split('/')[0].Contains('.')) return false;
+        foreach (var word in texts.SelectMany(t => t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+        {
+            var w = word.TrimStart('(', '[', '{', '<', '"', '\'', '“', '‘');
+            int at = w.IndexOf("http", StringComparison.OrdinalIgnoreCase);
+            if (at > 0) w = w[at..]; // "링크:https://..."
+            w = Scheme().Replace(w, "");
+            if (w.StartsWith(want, StringComparison.Ordinal) && Tail().IsMatch(w[want.Length..])) return true;
+        }
+        return false;
+    }
+
+    [GeneratedRegex("^https?://", RegexOptions.IgnoreCase)]
+    private static partial Regex Scheme();
+
+    [GeneratedRegex("""^/?[가-힣)\]}>.,!?:;"'”’]*$""")]
+    private static partial Regex Tail();
 
     static void Kill(Process p)
     {
@@ -119,7 +166,7 @@ public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = n
     }
 
     /// <summary>MCP over stdio: initialize, then one tools/call. Null when the server's output ends without an answer.</summary>
-    internal static async Task<string?> ExchangeAsync(TextWriter input, TextReader output, JsonObject arguments)
+    internal static async Task<string?> ExchangeAsync(TextWriter input, TextReader output, JsonObject arguments, string tool = ToolName)
     {
         async Task Send(JsonObject message)
         {
@@ -149,7 +196,7 @@ public sealed class WebSearchTools(Func<bool> enabled, Func<string?>? server = n
         });
         if (await Receive(1) is null) return null;
         await Send(new JsonObject { ["method"] = "notifications/initialized" });
-        await Send(new JsonObject { ["id"] = 2, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = ToolName, ["arguments"] = arguments.DeepClone() } });
+        await Send(new JsonObject { ["id"] = 2, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = arguments.DeepClone() } });
         if (await Receive(2) is not { } response) return null;
 
         if (response["error"] is { } error) return "오류: " + error["message"]?.GetValue<string>();

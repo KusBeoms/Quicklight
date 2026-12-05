@@ -67,9 +67,26 @@ public static class QuickControls
             case "bt" or "wifi":
                 SetRadio(p[0] == "bt" ? RadioKind.Bluetooth : RadioKind.WiFi, p[1] == "on");
                 break;
+            case "media": Media(p[1]); break;
+            case "bright": Brightness.Apply(p[1]); break;
             default: throw new ArgumentException("Unknown control: " + id);
         }
     }
+
+    /// <summary>The player Windows shows in its media controls; unlike the media keys, pause never starts anything.</summary>
+    static void Media(string action) => Task.Run(async () =>
+    {
+        var manager = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var player = manager.GetCurrentSession() ?? throw new InvalidOperationException("재생 중인 음악이나 영상이 없습니다.");
+        bool ok = action switch
+        {
+            "play" => await player.TryPlayAsync(),
+            "pause" => await player.TryPauseAsync(),
+            "next" => await player.TrySkipNextAsync(),
+            _ => await player.TrySkipPreviousAsync(),
+        };
+        if (!ok) throw new InvalidOperationException("그 앱이 이 조작을 받지 않았습니다.");
+    }).GetAwaiter().GetResult();
 
     static void SetRadio(RadioKind kind, bool on) => Task.Run(async () =>
     {

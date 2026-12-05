@@ -336,6 +336,8 @@ public sealed partial class AiSession : IDisposable
             if (a.Kind == "image" && newest && Vision && ImageUrl(a.Path) is { } url) { images.Add(url); text.Append($"\n[첨부 이미지: {name}]"); }
             else if (a.Kind == "image") text.Append($"\n[첨부 이미지: {a.Path}]");
             else if (newest && TextFile(a.Path) is { } content) text.Append($"\n[첨부 파일: {a.Path}]\n{Prompts.Data(content)}");
+            else if (newest && File.Exists(a.Path) && DocumentText.Extract(a.Path) is { } doc) // documents and long text files: the start, read_file has the rest
+                text.Append($"\n[첨부 파일: {a.Path}]{(doc.Length >= DocumentText.MaxChars ? " (앞부분)" : "")}\n{Prompts.Data(doc)}");
             else text.Append($"\n[첨부 파일: {a.Path}]");
         }
         if (images.Count == 0) return JsonValue.Create(text.ToString())!;

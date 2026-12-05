@@ -20,6 +20,15 @@ public class LauncherToolsTests
     static Task<string> Call(LauncherTools t, string name, string json) => t.CallAsync(name, JsonNode.Parse(json)!.AsObject(), default);
 
     [Fact]
+    public async Task SystemInfoAnswersTheSpecQuestionInOneCall()
+    {
+        var info = await Call(Make().Tools, "system_info", "{}");
+        foreach (var label in new[] { "CPU: ", "메모리(RAM): ", "그래픽: ", "저장 장치: ", "운영체제: " }) Assert.Contains(label, info);
+        Assert.Matches(@"메모리\(RAM\): [1-9]\d* GB", info);
+        Assert.True(new LauncherTools().Tools.Single(t => t.Name == "system_info").ReadOnly);
+    }
+
+    [Fact]
     public async Task TimerAndReminderSchedule()
     {
         var (t, sched, _, _) = Make();
@@ -56,5 +65,22 @@ public class LauncherToolsTests
         Assert.Contains("거절", await Call(denied, "system_control", """{"action":"wifi_off"}"""));
         await Call(denied, "system_control", """{"action":"wifi_on"}""");
         Assert.Equal(["ctl:wifi:on"], ctl2);
+    }
+
+    [Fact]
+    public async Task MediaAndBrightnessMapToControls()
+    {
+        var (t, _, ctl, _) = Make();
+        foreach (var json in new[] { """{"action":"media_pause"}""", """{"action":"media_next"}""", """{"action":"brightness_set","value":40}""", """{"action":"brightness_change","value":-10}""" })
+            await Call(t, "system_control", json);
+        Assert.Equal(["ctl:media:pause", "ctl:media:next", "ctl:bright:40", "ctl:bright:-10"], ctl);
+        Assert.StartsWith("인자 오류", await Call(t, "system_control", """{"action":"brightness_set"}"""));
+    }
+
+    [Fact]
+    public async Task ProcessStatusListsWhatUsesThePc()
+    {
+        var status = await Call(Make().Tools, "process_status", "{}");
+        foreach (var label in new[] { "메모리: ", "CPU: ", "켜 둔 시간: ", " MB" }) Assert.Contains(label, status);
     }
 }

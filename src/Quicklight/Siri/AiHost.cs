@@ -53,10 +53,11 @@ public sealed class AiHost : IConsent, IDisposable
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
             // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),
-            new WebSearchTools(() => settings.WebSearch),
+            new WebSearchTools(() => settings.WebSearch, userTexts: UserTexts),
             new ScreenTools(() => Context),
             new LauncherTools(ConfirmAsync),
             new FileOrganizerTools(this),
+            new DesktopTools(ClipboardAccess.Read, ClipboardAccess.Write),
         };
         // Computer control is its own switch (settings); reading is automatic, every change asks first through this host.
         _control = new KillSwitchTools(new AgentDesktopTools(), messageWindow, () => settings.ComputerControl, Cancel);
@@ -73,6 +74,10 @@ public sealed class AiHost : IConsent, IDisposable
     }
 
     public bool IsBusy => BusyConversation is not null;
+
+    /// <summary>What the user wrote or selected: the only addresses read_page may open.</summary>
+    IEnumerable<string> UserTexts() =>
+        (BusyConversation?.Messages.ToList() ?? []).Where(m => m.Role == ChatRole.User).Select(m => m.Text).Append(Context?.Text ?? "");
 
     /// <summary>Settings changed: with Qutra off or on OpenRouter the local model leaves memory at once.</summary>
     public void ApplySettings()
