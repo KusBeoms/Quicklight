@@ -11,14 +11,21 @@
     <!-- Siri's reply: a small black status capsule (ring of dots and one word) that grows into a floating glass panel
          with the conversation. The margin around leaves room for the shadow. -->
     <Grid x:Name="Shell" Margin="28">
+        <!-- The launcher capsule's glass, for the pill and the panel alike: a blurred snapshot of the screen behind the
+             window, the same dark tint (clearer towards the bottom) and the same rim. -->
         <Grid x:Name="Surface">
-            <Grid.Effect>
-                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.45" />
-            </Grid.Effect>
-            <Border x:Name="PanelBg" CornerRadius="34" BorderThickness="1"
-                    Background="{DynamicResource AnswerSurfaceBrush}" BorderBrush="{DynamicResource BarRimBrush}" />
-            <Border x:Name="CapsuleBg" CornerRadius="48" BorderThickness="1"
-                    Background="{DynamicResource BarTintBrush}" BorderBrush="{DynamicResource BarRimBrush}" />
+            <Border x:Name="PanelBg" CornerRadius="34" Background="{DynamicResource SolidPanelBrush}">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.45" />
+                </Border.Effect>
+            </Border>
+            <Grid x:Name="Glass">
+                <Canvas IsHitTestVisible="False">
+                    <Image x:Name="Backdrop" Stretch="None" RenderOptions.BitmapScalingMode="Linear" />
+                </Canvas>
+                <Border x:Name="Tint" Background="{DynamicResource BarTintBrush}" />
+            </Grid>
+            <Border x:Name="Rim" CornerRadius="34" BorderThickness="1" BorderBrush="{DynamicResource BarRimBrush}" IsHitTestVisible="False" />
         </Grid>
 
         <!-- The question as the launcher's capsule showed it; fades out as the capsule gathers into the status pill. -->

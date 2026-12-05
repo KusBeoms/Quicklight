@@ -94,13 +94,13 @@ public sealed class AiHost : IConsent, IDisposable
     /// A question from outside any open panel: starts a new conversation. The status capsule appears where
     /// <paramref name="origin"/> (physical pixels, the launcher's capsule) was, and grows into the answer panel.
     /// </summary>
-    public bool Ask(string question, Rect origin, IntPtr returnTo, Brush capsuleTint)
+    public bool Ask(string question, Rect origin, IntPtr returnTo, Brush capsuleTint, ImageSource? backdrop, Point backdropAt)
     {
         if (IsBusy) return false;
         if (!_settings.AiReady) { NotAvailable(); return false; }
         var conv = Store.Create();
         _answer ??= new AnswerWindow(this);
-        _answer.Begin(conv, question, origin, returnTo, capsuleTint);
+        _answer.Begin(conv, question, origin, returnTo, capsuleTint, backdrop, backdropAt);
         _ = SendAsync(conv, question, []);
         return true;
     }
@@ -137,7 +137,7 @@ public sealed class AiHost : IConsent, IDisposable
     {
         if (!_settings.AiReady) { NotAvailable(); return; }
         _answer ??= new AnswerWindow(this);
-        _answer.Compose(paths, draft, returnTo);
+        _answer.Compose(paths, draft, returnTo, acrylic: !_settings.Backdrop.Equals("solid", StringComparison.OrdinalIgnoreCase));
     }
 
     // ---------- what the user was looking at ----------

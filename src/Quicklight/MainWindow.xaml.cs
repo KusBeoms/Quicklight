@@ -1701,7 +1701,9 @@ public partial class MainWindow : Window
         _handingOffToAi = true;
         try
         {
-            if (Ai.Ask(question, origin, returnTo, Tint.Background)) HideLauncher(aiHandoff: true);
+            var backdrop = Backdrop.Visibility == Visibility.Visible ? Backdrop.Source : null;
+            if (Ai.Ask(question, origin, returnTo, Tint.Background, backdrop, backdrop is null ? default : Backdrop.PointToScreen(new Point(0, 0))))
+                HideLauncher(aiHandoff: true);
             else if (Ai.IsBusy) Status.Text = "Qutra가 아직 답하는 중입니다"; // Enter must not look dead
         }
         finally { _handingOffToAi = false; }

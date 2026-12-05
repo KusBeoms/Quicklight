@@ -30,6 +30,8 @@ public partial class AnswerWindow : Window
     Conversation? _conv;
     IntPtr _returnTo;
     Rect _origin;               // the launcher's capsule on screen, physical pixels
+    Point _backdropAt;          // where the snapshot behind the glass was taken, physical pixels
+    bool _acrylic;              // false: the solid backdrop setting, no snapshot
     double _scale = 1;          // physical pixels per DIP on the monitor the launcher was on
     double _panelWidth = DefaultWidth, _panelHeight = DefaultHeight;
     enum Mode { Hidden, Intro, Pill, Panel }
@@ -83,7 +85,7 @@ public partial class AnswerWindow : Window
     /// A new question. <paramref name="origin"/> is the launcher's capsule on screen (physical pixels): this window opens
     /// on exactly that rectangle, then gathers into the pill.
     /// </summary>
-    public void Begin(Conversation conv, string question, Rect origin, IntPtr returnTo, Brush? capsuleTint = null)
+    public void Begin(Conversation conv, string question, Rect origin, IntPtr returnTo, Brush capsuleTint, ImageSource? backdrop, Point backdropAt)
     {
         _conv = conv;
         _returnTo = returnTo;
@@ -100,8 +102,11 @@ public partial class AnswerWindow : Window
         _mode = Mode.Intro;
         _origin = origin;
         UseMonitorAt(new Point(origin.X + origin.Width / 2, origin.Y + origin.Height / 2));
-        if (capsuleTint is not null) CapsuleBg.Background = capsuleTint;
-        else CapsuleBg.SetResourceReference(Border.BackgroundProperty, "BarTintBrush");
+        // The launcher's own snapshot: taking one now would capture the launcher itself.
+        Tint.Background = capsuleTint;
+        Backdrop.Source = backdrop;
+        _backdropAt = backdropAt;
+        _acrylic = backdrop is not null;
         QuestionText.Text = question.ReplaceLineEndings(" ");
         Question.Height = origin.Height / _scale;
         ResetOpacity(Question, 1);
@@ -140,7 +145,6 @@ public partial class AnswerWindow : Window
         _shellScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         _shellScale.ScaleX = _shellScale.ScaleY = 1;
         ResetOpacity(Panel, 0);
-        ResetOpacity(CapsuleBg, 1);
         ResetOpacity(Status, 0);
         ResetOpacity(Question, 0);
         Panel.Visibility = Grips.Visibility = Status.Visibility = Visibility.Collapsed;
@@ -176,7 +180,7 @@ public partial class AnswerWindow : Window
     /// A conversation that starts with something chosen outside the launcher (files from Explorer's menu): the panel
     /// opens with it attached and the cursor in the input, near the top of the monitor the pointer is on.
     /// </summary>
-    public void Compose(IEnumerable<string> paths, string? draft, IntPtr returnTo)
+    public void Compose(IEnumerable<string> paths, string? draft, IntPtr returnTo, bool acrylic)
     {
         _returnTo = returnTo;
         _conv = null;
@@ -188,6 +192,9 @@ public partial class AnswerWindow : Window
         var (work, scale, _) = NativeUi.MonitorUnderCursor();
         _scale = scale;
         _origin = new Rect(work.Left + work.Width / 2.0, work.Top + work.Height * 0.16, 0, PillHeight * scale);
+        _acrylic = acrylic;
+        Tint.SetResourceReference(Border.BackgroundProperty, acrylic ? "BarTintBrush" : "SolidPanelBrush");
+        Capture(work);
         _mode = Mode.Pill;
         Expand();
     }
@@ -241,7 +248,6 @@ public partial class AnswerWindow : Window
 
         if (!IsVisible)
         {
-            ResetOpacity(CapsuleBg, 0);
             SetCornerRadius(PanelRadius);
             SetBounds(rect);
             ResetOpacity(Shell, 0);
@@ -254,7 +260,6 @@ public partial class AnswerWindow : Window
         }
         UiMotion.Fade(Question, 0, UiMotion.Quick);
         UiMotion.Fade(Status, 0, UiMotion.Standard, () => Status.Visibility = Visibility.Collapsed);
-        UiMotion.Fade(CapsuleBg, 0, UiMotion.Expand);
         Morph(rect, PanelRadius, UiMotion.Expand, Reveal);
     }
 
@@ -264,8 +269,33 @@ public partial class AnswerWindow : Window
     {
         _radius = r;
         var cr = new CornerRadius(r);
-        CapsuleBg.CornerRadius = PanelBg.CornerRadius = cr;
-        Panel.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, ActualWidth - 2 * ShadowMargin), Math.Max(0, ActualHeight - 2 * ShadowMargin)), r, r);
+        PanelBg.CornerRadius = Rim.CornerRadius = cr;
+        Panel.Clip = Glass.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, ActualWidth - 2 * ShadowMargin), Math.Max(0, ActualHeight - 2 * ShadowMargin)), r, r);
+    }
+
+    /// <summary>The snapshot stays put on screen while the window moves and changes size over it, as seen through glass.</summary>
+    void PlaceBackdrop()
+    {
+        if (Backdrop.Source is null) return;
+        var r = NativeUi.Bounds(Hwnd);
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Canvas.SetLeft(Backdrop, (_backdropAt.X - r.Left) / scale - ShadowMargin);
+        Canvas.SetTop(Backdrop, (_backdropAt.Y - r.Top) / scale - ShadowMargin);
+    }
+
+    /// <summary>A new snapshot of the monitor's work area. This window is left out of captures, so it never sees itself.</summary>
+    void Capture(NativeUi.RECT work)
+    {
+        try { Backdrop.Source = _acrylic ? ScreenCapture.CaptureBlurred(work.Left, work.Top, work.Width, work.Height, _scale, 14) : null; }
+        catch (Exception ex) { Quicklight.Core.Log.Error("backdrop capture failed", ex); Backdrop.Source = null; }
+        _backdropAt = new Point(work.Left, work.Top);
+        PlaceBackdrop();
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        PlaceBackdrop();
     }
 
     static void ResetOpacity(UIElement element, double opacity)
@@ -327,6 +357,7 @@ public partial class AnswerWindow : Window
             _panelHeight = Math.Max(MinPanelHeight, ActualHeight - 2 * ShadowMargin);
         }
         SetCornerRadius(_radius);
+        PlaceBackdrop();
     }
 
     // ---------- user input ----------
@@ -336,6 +367,10 @@ public partial class AnswerWindow : Window
         if (e.ButtonState != MouseButtonState.Pressed) return;
         // Dragging keeps the grabbed point under the pointer and moves the whole window, with no easing.
         DragMove();
+        // Dragged somewhere the old snapshot may not reach: take one of where the window is now.
+        var r = NativeUi.Bounds(Hwnd);
+        var work = UseMonitorAt(new Point(r.Left + r.Width / 2, r.Top + r.Height / 2));
+        Capture(work);
     }
 
     void Grip_DragDelta(object sender, DragDeltaEventArgs e)
