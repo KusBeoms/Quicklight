@@ -270,6 +270,54 @@ public class AgentDesktopTests : IDisposable
         Assert.NotNull(parsed["data"]!["tree"]!["children"]); // the top levels are still there
     }
 
+    /// <summary>
+    /// The shape of a real v1.3.1 "snapshot --skeleton -i --compact" of a browser (names made up): one window, a first
+    /// level of 32 elements that alone is longer than 5000 characters, each with a few children.
+    /// </summary>
+    static string WideSnapshot()
+    {
+        int e = 1;
+        JsonObject El(string role) => new()
+        {
+            ["available_actions"] = new JsonArray("Click", "ScrollTo", "SetFocus"),
+            ["name"] = $"요소 {e}",
+            ["native_id"] = new JsonObject { ["kind"] = "automation_id", ["value"] = $"id-{e}" },
+            ["ref_id"] = $"@s9abc123:e{e++}",
+            ["role"] = role,
+            ["role_description"] = "단추",
+            ["states"] = new JsonArray("offscreen"),
+        };
+        var level2 = Enumerable.Range(0, 32).Select(_ =>
+        {
+            var el = El("button");
+            el["children"] = new JsonArray(El("menuitem"), El("menuitem"));
+            return (JsonNode)el;
+        }).ToArray();
+        var tree = El("window");
+        tree["children"] = new JsonArray(level2);
+        return new JsonObject
+        {
+            ["version"] = "2.6", ["ok"] = true, ["command"] = "snapshot",
+            ["data"] = new JsonObject { ["app"] = "browser.exe", ["complete"] = true, ["ref_count"] = e - 1, ["snapshot_id"] = "s9abc123", ["tree"] = tree },
+        }.ToJsonString();
+    }
+
+    [Fact]
+    public async Task A_wide_snapshot_keeps_as_many_refs_as_fit()
+    {
+        File.WriteAllText(Path.Combine(_dir, "snap.json"), WideSnapshot());
+        Fake("type \"%~dp0snap.json\"");
+        var text = await new AgentDesktopTools().CallAsync("ui_snapshot", new JsonObject { ["app"] = "browser.exe", ["skeleton"] = true }, default);
+
+        Assert.True(text.Length <= AgentDesktopTools.MaxChars);
+        var data = JsonNode.Parse(text)!["data"]!;
+        Assert.NotNull(data["[잘림]"]);
+        var refs = System.Text.RegularExpressions.Regex.Matches(text, "\"ref_id\"").Count;
+        Assert.True(refs >= 15, $"only {refs} refs left"); // before: the whole first level went, leaving the window alone
+        var first = data["tree"]!["children"]!.AsArray();
+        Assert.Equal(32, first.Count + (data["tree"]!["children_omitted"]?.GetValue<int>() ?? 0)); // what was left out is counted
+    }
+
     [Fact]
     public void Anything_else_is_cut_and_marked()
     {

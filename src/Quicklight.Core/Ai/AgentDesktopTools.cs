@@ -184,36 +184,49 @@ public sealed partial class AgentDesktopTools : IAgentTools
     static readonly JsonSerializerOptions Wire = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
-    /// Keeps a result within <paramref name="max"/> characters. A snapshot (data.tree) loses its deepest levels first,
-    /// so what is left is still whole JSON; anything else is cut and marked "[잘림]".
+    /// Keeps a result within <paramref name="max"/> characters. A snapshot (data.tree) keeps its elements breadth-first,
+    /// as many as fit: one level of a real app (30 elements of ~230 characters) is already longer than max, so a level
+    /// may be cut part-way, and each element that lost children says how many. What is left is still whole JSON;
+    /// anything else is cut and marked "[잘림]".
     /// </summary>
     public static string Truncate(string text, int max = MaxChars)
     {
         if (text.Length <= max) return text;
         try
         {
-            if (JsonNode.Parse(text) is JsonObject root && root["data"]?["tree"] is JsonObject tree)
+            if (JsonNode.Parse(text) is JsonObject root && root["data"] is JsonObject data && data["tree"] is JsonObject tree)
             {
-                for (int keep = Depth(tree) - 1; keep >= 1; keep--)
+                data["[잘림]"] = "일부 요소를 생략했습니다(children_omitted). 필요하면 해당 ref를 root로 ui_snapshot을 다시 호출하세요.";
+                var order = new List<JsonObject> { tree };
+                for (int i = 0; i < order.Count; i++) if (order[i]["children"] is JsonArray c) order.AddRange(c.OfType<JsonObject>());
+                // Binary search for the most elements that fit; an element costs at least 2 characters, so never more than max / 2.
+                string? best = null;
+                for (int lo = 1, hi = Math.Min(order.Count, max / 2); lo <= hi;)
                 {
-                    Prune(tree, 1, keep);
-                    root["data"]!["[잘림]"] = "깊은 요소를 생략했습니다. 필요하면 해당 ref를 root로 ui_snapshot을 다시 호출하세요.";
+                    int mid = (lo + hi) / 2;
+                    var kept = new HashSet<JsonObject>(order.Take(mid), ReferenceEqualityComparer.Instance);
+                    data["tree"] = Copy(tree, kept);
                     var json = root.ToJsonString(Wire);
-                    if (json.Length <= max) return json;
+                    if (json.Length <= max) { best = json; lo = mid + 1; } else hi = mid - 1;
                 }
+                if (best is not null) return best;
             }
         }
         catch (JsonException) { }
         return text[..max] + "\n[잘림]";
     }
 
-    static int Depth(JsonObject node) => 1 + (node["children"] is JsonArray c ? c.OfType<JsonObject>().Select(Depth).DefaultIfEmpty(0).Max() : 0);
-
-    /// <summary>Drops the children of the nodes at depth <paramref name="keep"/>, leaving a count of what was dropped.</summary>
-    static void Prune(JsonObject node, int level, int keep)
+    /// <summary>A copy of <paramref name="node"/> with only the <paramref name="kept"/> descendants, counting the children left out.</summary>
+    static JsonObject Copy(JsonObject node, HashSet<JsonObject> kept)
     {
-        if (node["children"] is not JsonArray children) return;
-        if (level >= keep) { node.Remove("children"); node["children_omitted"] = children.Count; return; }
-        foreach (var child in children.OfType<JsonObject>()) Prune(child, level + 1, keep);
+        var copy = new JsonObject();
+        foreach (var (key, value) in node) if (key != "children") copy[key] = value?.DeepClone();
+        if (node["children"] is JsonArray children)
+        {
+            var keep = children.OfType<JsonObject>().Where(kept.Contains).Select(c => (JsonNode)Copy(c, kept)).ToArray();
+            if (keep.Length > 0) copy["children"] = new JsonArray(keep);
+            if (children.Count > keep.Length) copy["children_omitted"] = children.Count - keep.Length;
+        }
+        return copy;
     }
 }
