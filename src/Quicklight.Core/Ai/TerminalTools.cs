@@ -5,10 +5,11 @@ namespace Quicklight.Core.Ai;
 
 /// <summary>
 /// run_command: one cmd.exe command line in <paramref name="workDir"/>, 60 seconds at most, the whole process tree killed
-/// after. Irreversible, so every level but Autonomous asks first. A command that seems to touch a sensitive file is asked
-/// about as sensitive; at Autonomous, where nothing would ask, it is not run at all.
+/// after. Irreversible, so every level but Autonomous asks first. It asks the gate itself, after looking at the command:
+/// one that seems to touch a sensitive file is asked about as sensitive, and at Autonomous, where nothing would ask, it is
+/// not run at all (nor passed to the gate, which would report it as approved).
 /// </summary>
-public sealed class TerminalTools(Func<string> workDir, Func<PermissionLevel> level) : IAgentTools
+public sealed class TerminalTools(IConsent consent, Func<string> workDir, Func<PermissionLevel> level) : IAgentTools
 {
     static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
@@ -20,7 +21,7 @@ public sealed class TerminalTools(Func<string> workDir, Func<PermissionLevel> le
                 ["type"] = "object",
                 ["properties"] = new JsonObject { ["command"] = new JsonObject { ["type"] = "string", ["description"] = "실행할 명령 (예: dir, git status)" } },
                 ["required"] = new JsonArray("command"),
-            }, ToolRisk.Irreversible),
+            }, ToolRisk.Irreversible, AsksItself: true),
     ];
 
     public IReadOnlyList<AgentTool> Tools => All;
@@ -29,16 +30,16 @@ public sealed class TerminalTools(Func<string> workDir, Func<PermissionLevel> le
 
     public string Describe(string name, JsonObject args) => "명령 실행: " + AgentDesktopTools.Clean(Command(args) ?? "", 200);
 
-    public string? SensitiveTarget(string name, JsonObject args) =>
-        level() != PermissionLevel.Autonomous && Command(args) is { } c ? SensitiveFiles.InCommand(c, workDir()) : null;
-
     public async Task<string> CallAsync(string name, JsonObject args, CancellationToken ct)
     {
         if (name != "run_command") return "알 수 없는 도구: " + name;
         if (Command(args) is not { } command) return "인자 오류: command가 필요합니다.";
         var dir = workDir();
-        if (level() == PermissionLevel.Autonomous && SensitiveFiles.InCommand(command, dir) is { } hit)
+        var hit = SensitiveFiles.InCommand(command, dir);
+        if (hit is not null && level() == PermissionLevel.Autonomous)
             return $"보안에 민감한 파일({hit})을 건드리는 명령이라 실행을 멈췄습니다. 이 명령이 꼭 필요하면 무엇을 왜 하려는지 사용자에게 설명하고 허락을 받으세요.";
+        var summary = Describe(name, args) + (hit is null ? "" : "\n" + hit);
+        if (!await consent.ConfirmAsync(new ConsentRequest(summary, ToolRisk.Irreversible, Sensitive: hit is not null), ct)) return "사용자가 거절했습니다";
         var r = await ProcessRunner.ShellAsync(command, dir, Limit, ct);
         var head = r.TimedOut ? $"{Limit.TotalSeconds:0}초가 지나 중단했습니다" : $"종료 코드 {r.ExitCode}";
         return r.Output.Length == 0 ? head + " (출력 없음)" : head + "\n" + r.Output;

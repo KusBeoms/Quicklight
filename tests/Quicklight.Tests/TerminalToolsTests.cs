@@ -11,15 +11,27 @@ public class TerminalToolsTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
+    /// <summary>The confirmation card behind a real <see cref="PermissionGate"/>, as in the app.</summary>
+    sealed class Card(bool answer) : IConsent
+    {
+        public List<ConsentRequest> Asked { get; } = [];
+        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request); return Task.FromResult(answer); }
+    }
+
+    readonly Card _card = new(true);
+    readonly List<string> _autoApproved = [];
+
+    TerminalTools Tools(PermissionLevel level) => new(new PermissionGate(_card, () => level, _autoApproved.Add), () => _dir, () => level);
+
     Task<string> Run(PermissionLevel level, string command) =>
-        new TerminalTools(() => _dir, () => level).CallAsync("run_command", new JsonObject { ["command"] = command }, default);
+        Tools(level).CallAsync("run_command", new JsonObject { ["command"] = command }, default);
 
     [Fact]
     public void Is_one_irreversible_tool_late_in_the_list()
     {
-        var t = new TerminalTools(() => _dir, () => PermissionLevel.Read);
+        var t = Tools(PermissionLevel.Read);
         Assert.Equal(80, ((IAgentTools)t).Priority);
-        Assert.Equal(("run_command", ToolRisk.Irreversible), t.Tools.Select(x => (x.Name, x.Risk)).Single());
+        Assert.Equal(("run_command", ToolRisk.Irreversible, true), t.Tools.Select(x => (x.Name, x.Risk, x.AsksItself)).Single());
     }
 
     [Fact]
@@ -33,14 +45,48 @@ public class TerminalToolsTests : IDisposable
     }
 
     [Fact]
-    public void Other_levels_mark_the_request_sensitive_for_the_gate()
+    public async Task Autonomous_sensitive_command_never_reaches_the_gate()
     {
-        IAgentTools ask = new TerminalTools(() => _dir, () => PermissionLevel.Auto);
-        IAgentTools stop = new TerminalTools(() => _dir, () => PermissionLevel.Autonomous);
-        var args = new JsonObject { ["command"] = "type .env" };
-        Assert.NotNull(ask.SensitiveTarget("run_command", args));
-        Assert.Null(stop.SensitiveTarget("run_command", args)); // stopped inside instead of asked
-        Assert.Null(ask.SensitiveTarget("run_command", new JsonObject { ["command"] = "dir" }));
+        await Run(PermissionLevel.Autonomous, "echo x> made.txt & type .env");
+        Assert.Empty(_card.Asked);
+        Assert.Empty(_autoApproved); // nothing is reported as approved: nothing ran
+    }
+
+    [Fact]
+    public async Task Other_levels_ask_the_gate_as_sensitive()
+    {
+        var result = await Run(PermissionLevel.Read, "echo x> made.txt & type .env");
+        var asked = Assert.Single(_card.Asked);
+        Assert.True(asked.Sensitive);
+        Assert.Equal(ToolRisk.Irreversible, asked.Risk);
+        Assert.True(File.Exists(Path.Combine(_dir, "made.txt"))); // allowed: it ran
+        Assert.DoesNotContain("실행을 멈췄습니다", result);
+    }
+
+    [Fact]
+    public async Task A_plain_command_asks_once_as_irreversible()
+    {
+        await Run(PermissionLevel.Read, "echo hi");
+        var asked = Assert.Single(_card.Asked);
+        Assert.False(asked.Sensitive);
+        Assert.Equal(ToolRisk.Irreversible, asked.Risk);
+    }
+
+    [Fact]
+    public async Task Autonomous_runs_a_plain_command_and_reports_it()
+    {
+        Assert.Contains("hi", await Run(PermissionLevel.Autonomous, "echo hi"));
+        Assert.Empty(_card.Asked);
+        Assert.Single(_autoApproved);
+    }
+
+    [Fact]
+    public async Task A_declined_command_does_not_run()
+    {
+        var tools = new TerminalTools(new Card(false), () => _dir, () => PermissionLevel.Read);
+        var result = await tools.CallAsync("run_command", new JsonObject { ["command"] = "echo x> made.txt" }, default);
+        Assert.Contains("거절", result);
+        Assert.False(File.Exists(Path.Combine(_dir, "made.txt")));
     }
 
     [Fact]

@@ -205,7 +205,7 @@ public sealed partial class AiSession : IDisposable
             // Every tool goes through the consent (the permission gate decides by level); one that asks inside is not asked twice,
             // unless it touches a sensitive file: that is asked here, at every level. Without a consent handler only reading
             // tools on files that are not sensitive run. No working folder yet: only absolute paths in the arguments count.
-            var sensitive = SensitiveFiles.InArgs(args, null) ?? found.Source.SensitiveTarget(name, args);
+            var sensitive = SensitiveFiles.InArgs(args, null);
             if (!found.Tool.AsksItself || sensitive is not null)
             {
                 var summary = found.Source.Describe(name, args) + (sensitive is null ? "" : "\n" + sensitive);

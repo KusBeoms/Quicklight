@@ -60,7 +60,7 @@ public sealed class AiHost : IConsent, IDisposable
             new LauncherTools(gate.ConfirmAsync),
             new FileOrganizerTools(gate),
             new DesktopTools(ClipboardAccess.Read, ClipboardAccess.Write),
-            new TerminalTools(() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), () => Permission.Parse(_settings.QutraPermission)),
+            new TerminalTools(gate, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), () => Permission.Parse(_settings.QutraPermission)),
         };
         // Computer control is its own switch (settings); its actions ask through the gate like every tool.
         _control = new KillSwitchTools(new AgentDesktopTools(), messageWindow, () => settings.ComputerControl, Cancel);
