@@ -13,7 +13,6 @@ public sealed partial class DesktopTools(Func<string>? readClipboard = null, Act
 {
     const int Chunk = 4500;         // under AiSession's limit for one tool result (5000)
     const int MaxRead = 200_000;    // how far into a document paging goes
-    static readonly string[] SecretExtensions = [".pem", ".key", ".pfx", ".p12", ".kdbx", ".ppk"];
     static readonly string[] Places = ["focus", "left", "right", "top", "bottom", "maximize", "minimize"];
 
     static JsonObject Prop(string type, string desc) => new() { ["type"] = type, ["description"] = desc };
@@ -78,7 +77,8 @@ public sealed partial class DesktopTools(Func<string>? readClipboard = null, Act
 
     /// <summary>
     /// A local file the model may read: no network paths (it could be tricked into asking a server), nothing in AppData,
-    /// no hidden, system or dot-named items or links on the way, no key files. This is where passwords and keys live.
+    /// no hidden, system or dot-named items or links on the way. A sensitive file (<see cref="SensitiveFiles"/>: keys,
+    /// .env, .ssh) is let through, dot names included: the session marks the request sensitive and the gate asks first.
     /// </summary>
     internal static string CheckReadable(string? path)
     {
@@ -88,11 +88,11 @@ public sealed partial class DesktopTools(Func<string>? readClipboard = null, Act
         catch (Exception ex) when (ex is NotSupportedException or PathTooLongException) { throw new ArgumentException("잘못된 경로입니다: " + path); }
         var root = Path.GetPathRoot(full)!;
         if (root.Length != 3 || root[1] != ':' || new DriveInfo(root).DriveType == DriveType.Network) throw new ArgumentException("네트워크/장치 경로는 읽을 수 없습니다.");
-        if (SecretExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase)) throw new ArgumentException("키/암호 파일은 읽지 않습니다.");
+        bool sensitive = SensitiveFiles.IsSensitive(full);
         var parts = full[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
         // Names first, for the whole path: whether or not it exists. ':' is an alternate data stream, "~1" a short name
         // (APPDAT~1), and a trailing dot or space names the same file as without it.
-        if (parts.Any(p => p.StartsWith('.') || p.Contains(':') || p.TrimEnd('.', ' ') != p || p.Equals("AppData", StringComparison.OrdinalIgnoreCase) || ShortName().IsMatch(p)))
+        if (parts.Any(p => (p.StartsWith('.') && !sensitive) || p.Contains(':') || p.TrimEnd('.', ' ') != p || p.Equals("AppData", StringComparison.OrdinalIgnoreCase) || ShortName().IsMatch(p)))
             throw new ArgumentException("읽을 수 없는 위치입니다: " + full);
         var cur = root;
         foreach (var part in parts)

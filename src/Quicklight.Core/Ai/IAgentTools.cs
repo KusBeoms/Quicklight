@@ -23,6 +23,10 @@ public interface IAgentTools
 
     /// <summary>One short Korean line for the consent dialog, e.g. "메모장에서 '저장' 버튼 클릭".</summary>
     string Describe(string name, JsonObject args);
+
+    /// <summary>A sensitive file the call touches that its arguments do not name as a path (a command line), else null.
+    /// The session already checks every path in the arguments (<see cref="SensitiveFiles.InArgs"/>).</summary>
+    string? SensitiveTarget(string name, JsonObject args) => null;
 }
 
 /// <summary>Asks the user before a tool runs (the UI's card), or decides by the permission level (<see cref="PermissionGate"/>).</summary>

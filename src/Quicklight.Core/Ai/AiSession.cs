@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -203,12 +202,15 @@ public sealed partial class AiSession : IDisposable
         bool searching = false;
         try
         {
-            // Every tool goes through the consent (the permission gate decides by level); one that asks inside is not asked twice.
-            // Without a consent handler only reading tools run.
-            if (!found.Tool.AsksItself)
+            // Every tool goes through the consent (the permission gate decides by level); one that asks inside is not asked twice,
+            // unless it touches a sensitive file: that is asked here, at every level. Without a consent handler only reading
+            // tools on files that are not sensitive run. No working folder yet: only absolute paths in the arguments count.
+            var sensitive = SensitiveFiles.InArgs(args, null) ?? found.Source.SensitiveTarget(name, args);
+            if (!found.Tool.AsksItself || sensitive is not null)
             {
-                bool allowed = _consent is null ? found.Tool.ReadOnly
-                    : await _consent.ConfirmAsync(new ConsentRequest(found.Source.Describe(name, args), found.Tool.Risk), ct);
+                var summary = found.Source.Describe(name, args) + (sensitive is null ? "" : "\n" + sensitive);
+                bool allowed = _consent is null ? found.Tool.ReadOnly && sensitive is null
+                    : await _consent.ConfirmAsync(new ConsentRequest(summary, found.Tool.Risk, sensitive is not null), ct);
                 if (!allowed) return Label(Declined);
             }
             if (found.Tool.ReadOnly) { searching = true; Raise(AiState.Searching); }
@@ -494,7 +496,7 @@ public sealed partial class AiSession : IDisposable
             foreach (var a in new[] { "-m", AiModel.ModelPath, "--host", "127.0.0.1", "--port", port.ToString(), "-c", "32768", "--jinja", "--no-webui", "--api-key", key }) psi.ArgumentList.Add(a);
             if (Vision) { psi.ArgumentList.Add("--mmproj"); psi.ArgumentList.Add(AiModel.VisionPath); }
             p = Process.Start(psi) ?? throw new InvalidOperationException("llama-server를 시작하지 못했습니다.");
-            KillWithQuicklight(p);
+            Native.JobObject.App.Add(p); // dies with Quicklight, however it ends
             _server = p;
         }
         // Loading the model takes a while (503 until it is done). A start that an earlier, cancelled question left
@@ -547,41 +549,4 @@ public sealed partial class AiSession : IDisposable
         Stop();
         _http.Dispose();
     }
-
-    // A job object that kills its processes when Quicklight ends, however it ends: otherwise a crash or an update
-    // restart would leave a 6 GB process behind.
-    static IntPtr _job;
-
-    static void KillWithQuicklight(Process p)
-    {
-        if (_job == IntPtr.Zero)
-        {
-            _job = CreateJobObject(IntPtr.Zero, null);
-            var info = new JobObjectExtendedLimitInformation { LimitFlags = 0x2000 }; // KILL_ON_JOB_CLOSE
-            if (!SetInformationJobObject(_job, 9, ref info, Marshal.SizeOf<JobObjectExtendedLimitInformation>())) Log.Error("ai job object failed");
-        }
-        AssignProcessToJobObject(_job, p.Handle);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct JobObjectExtendedLimitInformation
-    {
-        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public nuint MinimumWorkingSetSize, MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public nuint Affinity;
-        public uint PriorityClass, SchedulingClass;
-        public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes;
-        public nuint ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern IntPtr CreateJobObject(IntPtr attributes, string? name);
-
-    [DllImport("kernel32.dll")]
-    static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JobObjectExtendedLimitInformation info, int size);
-
-    [DllImport("kernel32.dll")]
-    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 }

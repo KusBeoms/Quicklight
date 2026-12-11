@@ -34,7 +34,8 @@ public class AgentLoopTests
     sealed class FakeConsent(bool answer) : IConsent
     {
         public List<string> Asked { get; } = [];
-        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); return Task.FromResult(answer); }
+        public List<ConsentRequest> Requests { get; } = [];
+        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); Requests.Add(request); return Task.FromResult(answer); }
     }
 
     static readonly JsonObject NoArgs = new() { ["type"] = "object", ["properties"] = new JsonObject() };
@@ -173,6 +174,45 @@ public class AgentLoopTests
         Assert.Equal(["설명 look"], consent.Asked);
         Assert.Empty(tools.Calls);
         Assert.Contains("사용자가 거절했습니다", Assert.Single(ToolMessages(handler.Requests[1])));
+    }
+
+    [Fact]
+    public async Task A_read_tool_on_a_sensitive_file_asks_even_at_read_level()
+    {
+        var tools = new FakeTools(Read());
+        var consent = new FakeConsent(false);
+        var handler = new Scripted(Call("look", """{"path":"C:\\p\\.env"}"""), Answer("ok"));
+        var (session, store, _) = Create(handler, tools, consent, PermissionLevel.Read);
+
+        await session.AskAsync(store.Create(), "봐 줘", null, default);
+
+        Assert.True(Assert.Single(consent.Requests).Sensitive);
+        Assert.Empty(tools.Calls);
+        Assert.Contains("사용자가 거절했습니다", Assert.Single(ToolMessages(handler.Requests[1])));
+    }
+
+    [Fact]
+    public async Task Without_a_consent_handler_a_sensitive_read_is_declined()
+    {
+        var tools = new FakeTools(Read());
+        var (session, store, _) = Create(new Scripted(Call("look", """{"path":"C:\\p\\id_rsa"}"""), Answer("ok")), tools, consent: null);
+
+        await session.AskAsync(store.Create(), "봐 줘", null, default);
+
+        Assert.Empty(tools.Calls);
+    }
+
+    [Fact]
+    public async Task AsksItself_tool_on_a_sensitive_file_is_asked_by_the_session()
+    {
+        var tools = new FakeTools(new AgentTool("organize", "정리", (JsonObject)NoArgs.DeepClone(), ToolRisk.Write, AsksItself: true));
+        var consent = new FakeConsent(false);
+        var (session, store, _) = Create(new Scripted(Call("organize", """{"from":"C:\\p\\.env"}"""), Answer("ok")), tools, consent, PermissionLevel.Autonomous);
+
+        await session.AskAsync(store.Create(), "정리해", null, default);
+
+        Assert.True(Assert.Single(consent.Requests).Sensitive);
+        Assert.Empty(tools.Calls);
     }
 
     [Fact]

@@ -1,0 +1,107 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Quicklight.Core.Ai;
+
+/// <summary>
+/// Files where passwords and keys live (.env, SSH keys, certificates, cloud credentials). A tool request that names one
+/// is marked sensitive, and the permission gate asks for it at every level.
+/// </summary>
+public static partial class SensitiveFiles
+{
+    static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "authorized_keys", ".npmrc", ".pypirc", ".netrc", "_netrc", ".git-credentials",
+        ".htpasswd", "credentials", "credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "wallet.dat",
+    };
+    static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".kdbx", ".ovpn", ".asc", ".gpg", ".crt", ".cer", ".der", ".p8",
+    };
+    static readonly HashSet<string> Folders = new(StringComparer.OrdinalIgnoreCase) { ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".gcloud" };
+    static readonly HashSet<string> SecretNameExtensions = new(StringComparer.OrdinalIgnoreCase) { "", ".json", ".txt", ".yaml", ".yml", ".ini", ".toml", ".cfg" };
+    static readonly string[] SecretWords = ["token", "secret", "apikey", "api_key"];
+    static readonly HashSet<string> ScriptExtensions = new(StringComparer.OrdinalIgnoreCase) { ".py", ".js", ".ps1", ".bat", ".cmd", ".sh" };
+    const int MaxScriptBytes = 1 << 20;
+
+    public static bool IsSensitive(string fullPath)
+    {
+        var parts = fullPath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        for (int i = 0; i < parts.Length; i++)
+            if (Folders.Contains(parts[i]) || (i > 0 && parts[i].Equals("gcloud", StringComparison.OrdinalIgnoreCase) && parts[i - 1].Equals(".config", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        var name = parts[^1];
+        var lower = name.ToLowerInvariant();
+        var ext = Path.GetExtension(lower);
+        return Names.Contains(name) || Extensions.Contains(ext)
+            || lower.StartsWith(".env.") || lower.EndsWith(".env") || lower.EndsWith("_rsa")
+            || (lower.StartsWith("client_secret") && ext == ".json") || (lower.StartsWith("service-account") && ext == ".json")
+            || (SecretNameExtensions.Contains(ext) && SecretWords.Any(lower.Contains));
+    }
+
+    /// <summary>인자 JSON 의 모든 문자열 값 중 경로로 보이는 것을 baseDir 기준으로 풀어 판단. 처음 걸린 경로, 없으면 null.</summary>
+    public static string? InArgs(JsonObject args, string? baseDir) => Strings(args).Select(s => Check(s, baseDir)).FirstOrDefault(p => p is not null);
+
+    static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(kv => Strings(kv.Value)),
+        JsonArray a => a.SelectMany(Strings),
+        JsonValue v when v.TryGetValue<string>(out var s) => [s],
+        _ => [],
+    };
+
+    /// <summary>명령줄의 낱말(따옴표, = 뒤 값 포함)과, 명령이 실행하는 스크립트 파일(baseDir 안의 .py .js .ps1 .bat .cmd .sh)의 글을 검사.</summary>
+    public static string? InCommand(string commandLine, string baseDir)
+    {
+        var words = Words(Environment.ExpandEnvironmentVariables(commandLine)).ToList();
+        if (InWords(words, baseDir) is { } hit) return hit;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDir)) + Path.DirectorySeparatorChar;
+        foreach (var w in words)
+        {
+            if (Resolve(w, baseDir) is not { } script || !ScriptExtensions.Contains(Path.GetExtension(script))
+                || !script.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var info = new FileInfo(script);
+                if (!info.Exists || info.Length > MaxScriptBytes) continue;
+                if (InWords(Words(File.ReadAllText(script)), baseDir) is { } inScript) return $"{inScript} ({Path.GetFileName(script)} 안)";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
+    static string? InWords(IEnumerable<string> words, string baseDir) =>
+        words.SelectMany(w => w.Contains('=') ? [w, w[(w.IndexOf('=') + 1)..]] : new[] { w }).Select(w => Check(w, baseDir)).FirstOrDefault(p => p is not null);
+
+    /// <summary>Quoted strings and runs between spaces and the shell's operators, without the quotes.</summary>
+    static IEnumerable<string> Words(string text) => Word().Matches(text).Select(m => m.Value.Trim('"', '\'')).Where(w => w.Length > 0);
+
+    [GeneratedRegex("""
+        "[^"\r\n]*"|'[^'\r\n]*'|[^\s&|<>()"',;`]+
+        """)]
+    private static partial Regex Word();
+
+    /// <summary>The full path of <paramref name="s"/> when it looks like a path and is sensitive, else null.</summary>
+    static string? Check(string s, string? baseDir) => Resolve(s, baseDir) is { } full && IsSensitive(full) ? full : null;
+
+    /// <summary>
+    /// A string as a full path: absolute ones always, relative ones only against <paramref name="baseDir"/> and only when
+    /// they look like a path (a separator or a dot) or name something there; a bare word like "token" in prose is not one.
+    /// </summary>
+    static string? Resolve(string s, string? baseDir)
+    {
+        s = s.Trim();
+        if (s.Length == 0 || s.Contains("://") || s.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
+        if (s.StartsWith('~')) s = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + s[1..];
+        try
+        {
+            if (Path.IsPathFullyQualified(s)) return Path.GetFullPath(s);
+            if (baseDir is null) return null;
+            var full = Path.GetFullPath(s, baseDir);
+            return s.IndexOfAny(['\\', '/', '.']) >= 0 || Path.Exists(full) ? full : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+}

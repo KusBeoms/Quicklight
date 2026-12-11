@@ -37,13 +37,26 @@ public class DesktopToolsTests : IDisposable
     [InlineData(@"\\server\share\a.txt")]
     [InlineData(@"\\?\C:\a.txt")]
     [InlineData(@"C:\Users\me\AppData\Roaming\a.txt")]
-    [InlineData(@"C:\Users\me\.ssh\config")]
-    [InlineData(@"C:\Users\me\.env")]
-    [InlineData(@"C:\Users\me\key.pem")]
+    [InlineData(@"C:\Users\me\.git\config")]
+    [InlineData(@"C:\Users\me\.vscode\a.txt")]
+    [InlineData(@"C:\Users\me\.ssh\..\.git\config")]
+    [InlineData(@"C:\Users\me\.ssh\APPDAT~1\a.txt")]
+    [InlineData(@"C:\Users\me\AppData\.env")]
     [InlineData(@"C:\Users\me\APPDAT~1\a.txt")]
     [InlineData(@"C:\Users\me\a.pem::$DATA")]
     [InlineData("a.txt")]
     public void ReadFileRefusesWhereSecretsLive(string path) => Assert.Throws<ArgumentException>(() => DesktopTools.CheckReadable(path));
+
+    // Sensitive files are not refused: the session marks the request sensitive and the gate asks at every level.
+    [Theory]
+    [InlineData(@"C:\Users\me\.ssh\config")]
+    [InlineData(@"C:\Users\me\.env")]
+    [InlineData(@"C:\Users\me\key.pem")]
+    public void ReadFileLeavesSensitiveFilesToTheGate(string path)
+    {
+        Assert.Equal(path, DesktopTools.CheckReadable(path));
+        Assert.NotNull(SensitiveFiles.InArgs(new JsonObject { ["path"] = path }, null));
+    }
 
     [Fact]
     public async Task CopyingAndArrangingAreNotReadOnly()
