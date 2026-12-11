@@ -17,6 +17,7 @@ public partial class ConversationView : UserControl
     readonly List<Attachment> _attachments = [];
     bool _stick = true; // follow new text; off while the reader has scrolled up
     bool _scrollQueued;
+    int _shown; // messages drawn (Messages also holds notices, which are not messages)
     AiProgress? _progress;
     FrameworkElement? _consentCard;
     bool _wasBusy;
@@ -61,6 +62,7 @@ public partial class ConversationView : UserControl
         _conv = conv;
         _stick = true;
         Messages.Children.Clear();
+        _shown = 0;
         Activity.Children.Clear();
         _progress = null;
         _consentCard = null;
@@ -106,9 +108,9 @@ public partial class ConversationView : UserControl
         {
             // Keep the existing elements and their layout across state changes.
             var messages = host.Store.MessagesOf(conv);
-            for (int i = Messages.Children.Count; i < messages.Count; i++)
+            for (; _shown < messages.Count; _shown++)
             {
-                var message = messages[i];
+                var message = messages[_shown];
                 var element = message.Role == ChatRole.User ? UserBubble(message) : AssistantBlock(message);
                 if (animate) UiMotion.Enter(element);
                 Messages.Children.Add(message.Role == ChatRole.Assistant && animate ? ReplaceProgress(element) : element);
@@ -121,15 +123,34 @@ public partial class ConversationView : UserControl
             UpdateActivity(host, busy, confirmation, animate);
         }
         UpdateInput();
-        if (_stick && !_scrollQueued && (changed || !animate))
+        if (changed || !animate) FollowEnd();
+    }
+
+    void FollowEnd()
+    {
+        if (!_stick || _scrollQueued) return;
+        _scrollQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            _scrollQueued = true;
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-            {
-                _scrollQueued = false;
-                if (_stick && IsVisible) Scroll.ScrollToEnd();
-            });
-        }
+            _scrollQueued = false;
+            if (_stick && IsVisible) Scroll.ScrollToEnd();
+        });
+    }
+
+    /// <summary>A dim line about something Qutra did without asking. Shown in this view only, never saved with the conversation.</summary>
+    public void AddNotice(string text)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var icon = new TextBlock { Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 11, Margin = new Thickness(0, 2, 6, 0) };
+        icon.SetResourceReference(TextBlock.ForegroundProperty, "SubtleTextBrush");
+        DockPanel.SetDock(icon, Dock.Left);
+        var line = new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        line.SetResourceReference(TextBlock.ForegroundProperty, "SubtleTextBrush");
+        row.Children.Add(icon);
+        row.Children.Add(line);
+        if (IsVisible) UiMotion.Enter(row, offset: 3);
+        Messages.Children.Add(row);
+        FollowEnd();
     }
 
     UIElement ReplaceProgress(UIElement answer)

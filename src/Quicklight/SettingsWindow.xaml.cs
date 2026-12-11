@@ -65,6 +65,7 @@ public partial class SettingsWindow : Window
         (s.UsesOpenRouter ? ProviderOpenRouter : ProviderLocal).IsChecked = true;
         OpenRouterModel.Text = s.OpenRouterModel;
         ComputerControl.IsChecked = s.ComputerControl;
+        QutraPermission.Level = (int)Permission.Parse(s.QutraPermission);
         HangulHotkey.IsChecked = s.HangulHotkey;
         (s.Theme switch { "dark" => ThemeDark, "light" => ThemeLight, _ => ThemeSystem }).IsChecked = true;
         (s.Backdrop == "solid" ? BackdropSolid : BackdropAcrylic).IsChecked = true;
@@ -106,6 +107,7 @@ public partial class SettingsWindow : Window
         s.OpenRouterModel = OpenRouterModel.Text.Trim() is { Length: > 0 } model ? model : new QuicklightSettings().OpenRouterModel;
         s.OpenRouterKey = Secret.Protect(OpenRouterKey.Password.Trim());
         s.ComputerControl = ComputerControl.IsChecked == true;
+        s.QutraPermission = Permission.Name((PermissionLevel)QutraPermission.Level);
         s.WebSearch = WebSearch.IsChecked == true;
         s.HangulHotkey = HangulHotkey.IsChecked == true;
         s.Theme = ThemeDark.IsChecked == true ? "dark" : ThemeLight.IsChecked == true ? "light" : "system";
@@ -140,6 +142,15 @@ public partial class SettingsWindow : Window
         }
         _apply();
         Close();
+    }
+
+    /// <summary>자율 shows the warning under the switch.</summary>
+    void QutraPermission_LevelChanged(object? sender, EventArgs e)
+    {
+        bool show = QutraPermission.Level == (int)PermissionLevel.Autonomous;
+        if (show == (PermissionWarning.Visibility == Visibility.Visible)) return;
+        PermissionWarning.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show && IsLoaded) UiMotion.Enter(PermissionWarning, offset: 3);
     }
 
     static int Count(string text, int fallback) => int.TryParse(text.Trim(), out var n) && n >= 0 ? n : fallback;

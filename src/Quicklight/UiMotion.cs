@@ -35,6 +35,13 @@ internal static class UiMotion
         translate.BeginAnimation(TranslateTransform.YProperty, Ease(offset, 0, duration));
     }
 
+    /// <summary>Goes a little past <paramref name="to"/> and comes back, like a spring settling.</summary>
+    public static DoubleAnimation Spring(double from, double to, int duration = Expand) => new(from, to, TimeSpan.FromMilliseconds(duration))
+    {
+        EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 },
+        FillBehavior = FillBehavior.Stop,
+    };
+
     static DoubleAnimation Ease(double from, double to, int duration) => new(from, to, TimeSpan.FromMilliseconds(duration))
     {
         EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },

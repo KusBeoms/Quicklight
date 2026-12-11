@@ -240,8 +240,16 @@ public sealed class AiHost : IConsent, IDisposable
 
     public void Answer(bool allow) => _confirm?.TrySetResult(allow);
 
-    /// <summary>An irreversible action the autonomous level ran without asking.</summary>
-    void Notice(string text) => Log.Info("ai auto-approved: " + text); // Task 5 shows it in the conversation
+    /// <summary>
+    /// An irreversible action the autonomous level ran without asking: a line in the conversation on screen. Not logged
+    /// (it names files and targets) and not saved; with no view showing that conversation it is dropped.
+    /// </summary>
+    void Notice(string text) => _ui.BeginInvoke(() =>
+    {
+        if (BusyConversation is not { } conv) return;
+        foreach (var chat in new[] { _answer is { Showing: true } a ? a.Chat : null, _app is { IsVisible: true } w ? w.Chat : null })
+            if (chat is not null && ReferenceEquals(chat.Conversation, conv)) chat.AddNotice("자동 실행: " + text);
+    });
 
     bool HasVisibleView => (_answer?.Showing ?? false) || (_app?.IsVisible ?? false);
 
