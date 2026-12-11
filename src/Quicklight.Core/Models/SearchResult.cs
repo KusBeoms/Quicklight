@@ -17,6 +17,7 @@ public enum ResultKind
     Snippet,
     Process,
     Terminal,
+    Conversation,
 }
 
 public enum ActionType
@@ -47,6 +48,8 @@ public enum ActionType
     Timer,
     /// <summary>Have the AI turn the description in <see cref="SearchResult.Target"/> into an Everything query (handled by the launcher).</summary>
     AiFileSearch,
+    /// <summary>Open the Qutra conversation whose id is <see cref="SearchResult.Target"/> in the conversation app (handled by the launcher).</summary>
+    OpenConversation,
 }
 
 public sealed class SearchResult

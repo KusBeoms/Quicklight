@@ -523,10 +523,13 @@ public partial class MainWindow : Window
         RefreshResults();
     }
 
-    /// <summary>What a search starts from: everything, or one scope picked with Ctrl+1 / 2 / 4 or a chip under the search box.</summary>
-    enum Scope { None, Apps, Files, Recent, Clipboard }
+    /// <summary>What a search starts from: everything, or one scope picked with Ctrl+1..4 or a chip under the search box.</summary>
+    enum Scope { None, Apps, Files, Recent, Clipboard, Conversations }
 
     Scope _scope;
+
+    /// <summary>Ctrl+3 and its chip: Qutra's conversations when Qutra can be used, recent files otherwise.</summary>
+    Scope RecentScope() => _settings.AiReady ? Scope.Conversations : Scope.Recent;
 
     static readonly HashSet<ResultKind> FilesOnly = [ResultKind.File, ResultKind.Folder, ResultKind.Path];
 
@@ -571,6 +574,7 @@ public partial class MainWindow : Window
         Scope.Apps => "앱 — 글자를 눌러 이동",
         Scope.Files => "파일과 폴더 검색",
         Scope.Recent => "최근 파일과 폴더 — 입력해서 거르기",
+        Scope.Conversations => "Qutra 대화 — 입력해서 거르기",
         Scope.Clipboard => "클립보드 기록 — 입력해서 거르기",
         _ => _settings.AiReady ? "묻거나 검색" : "Quicklight 검색",
     };
@@ -581,7 +585,9 @@ public partial class MainWindow : Window
         ScopeBar.Visibility = BarGrid.IsMouseOver || ScopeBar.IsMouseOver || _scope != Scope.None ? Visibility.Visible : Visibility.Collapsed;
         ChipApps.IsChecked = _scope == Scope.Apps;
         ChipFiles.IsChecked = _scope == Scope.Files;
-        ChipRecent.IsChecked = _scope == Scope.Recent;
+        ChipRecent.IsChecked = _scope is Scope.Recent or Scope.Conversations;
+        ChipRecentText.Text = RecentScope() == Scope.Conversations ? "대화" : "최근";
+        System.Windows.Automation.AutomationProperties.SetName(ChipRecent, ChipRecentText.Text);
         ChipClipboard.IsChecked = _scope == Scope.Clipboard;
     }
 
@@ -592,6 +598,7 @@ public partial class MainWindow : Window
     void Chip_Click(object sender, RoutedEventArgs e)
     {
         var scope = Enum.Parse<Scope>((string)((FrameworkElement)sender).Tag);
+        if (scope == Scope.Recent) scope = RecentScope();
         SetScope(_scope == scope ? Scope.None : scope);
         UpdateScopeBar(); // a click flips the chip by itself
         Keyboard.Focus(Query);
@@ -606,7 +613,7 @@ public partial class MainWindow : Window
         var token = cts.Token;
         _lastQuery = text.Trim();
         ExitClipActions(); // typing (or any new search) leaves the AI actions for the clipboard list
-        if (_lastQuery.Length == 0 && _scope is not (Scope.Clipboard or Scope.Recent))
+        if (_lastQuery.Length == 0 && _scope is not (Scope.Clipboard or Scope.Recent or Scope.Conversations))
         {
             Render([], keepSelection: false);
             return;
@@ -617,6 +624,11 @@ public partial class MainWindow : Window
             {
                 var recent = await _engine.RecentAsync(_lastQuery, token);
                 if (!token.IsCancellationRequested) Render(recent, keepSelection: false);
+                return;
+            }
+            if (_scope == Scope.Conversations)
+            {
+                Render(Ai is { } host ? Core.Ai.ConversationSearch.Find(host.Store.All, _lastQuery, DateTime.Now) : [], keepSelection: false);
                 return;
             }
             if (_scope == Scope.Clipboard)
@@ -904,12 +916,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        // Ctrl+1 apps, Ctrl+2 files, Ctrl+3 recent, Ctrl+4 clipboard: the scope, or back to the plain search when it is already on.
+        // Ctrl+1 apps, Ctrl+2 files, Ctrl+3 conversations (recent files without Qutra), Ctrl+4 clipboard: the scope, or back to the plain search when it is already on.
         if (mods == ModifierKeys.Control && e.Key switch
             {
                 Key.D1 or Key.NumPad1 => Scope.Apps,
                 Key.D2 or Key.NumPad2 => Scope.Files,
-                Key.D3 or Key.NumPad3 => Scope.Recent,
+                Key.D3 or Key.NumPad3 => RecentScope(),
                 Key.D4 or Key.NumPad4 => Scope.Clipboard,
                 _ => (Scope?)null,
             } is { } wanted)
@@ -1399,6 +1411,12 @@ public partial class MainWindow : Window
         if (r.Action == ActionType.AiFileSearch) { _ = FindFilesWithAiAsync(r.Target); return; }
         if (r.Action == ActionType.AskAi) { _recent.Add(Query.Text); AskAi(r.Target); return; }
         if (r.Action == ActionType.Terminal) { _recent.Add(Query.Text); OpenTerminal(r.Target); return; }
+        if (r.Action == ActionType.OpenConversation)
+        {
+            HideLauncher();
+            if (Ai is { } host) host.OpenApp(host.Store.Get(r.Target));
+            return;
+        }
         if (r.Action == ActionType.Expand)
         {
             bool expandFolders = r.Kind == ResultKind.Folder;
@@ -1629,6 +1647,7 @@ public partial class MainWindow : Window
             ActionType.SwitchWindow => "창으로 전환",
             ActionType.Kill => "종료 (두 번)",
             ActionType.Terminal => "터미널에서 실행",
+            ActionType.OpenConversation => "대화 열기",
             ActionType.AskAi => "Qutra에게 묻기",
             ActionType.AiFileSearch => "검색어 만들기",
             _ => r.Kind switch

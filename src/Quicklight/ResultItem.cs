@@ -71,6 +71,7 @@ public sealed class ResultItem(SearchResult result, string group) : INotifyPrope
         ResultKind.Snippet => "스니펫",
         ResultKind.Process => "프로세스",
         ResultKind.Terminal => "터미널",
+        ResultKind.Conversation => "대화",
         _ => k.ToString(),
     };
 
@@ -90,6 +91,7 @@ public sealed class ResultItem(SearchResult result, string group) : INotifyPrope
         ResultKind.Snippet => "",
         ResultKind.Process => "",
         ResultKind.Terminal => "\uE756",
+        ResultKind.Conversation => "\uE8BD",
         ResultKind.Command => r.Target switch
         {
             "lock" => "",

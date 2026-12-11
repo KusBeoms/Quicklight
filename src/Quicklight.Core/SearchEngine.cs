@@ -238,7 +238,7 @@ public sealed class SearchEngine : IDisposable
 
     /// <summary>Answers and rows whose identity does not last (a window handle, a clipboard entry): no usage learning.</summary>
     static bool IsTransient(ResultKind k) =>
-        k is ResultKind.Calculator or ResultKind.Currency or ResultKind.WebSearch or ResultKind.Window or ResultKind.Clipboard or ResultKind.Process or ResultKind.Terminal;
+        k is ResultKind.Calculator or ResultKind.Currency or ResultKind.WebSearch or ResultKind.Window or ResultKind.Clipboard or ResultKind.Process or ResultKind.Terminal or ResultKind.Conversation;
 
     /// <summary>Runs Open/System actions. Copy actions are the caller's job (clipboard needs a UI thread).</summary>
     public static void Execute(SearchResult r)

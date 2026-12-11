@@ -371,7 +371,7 @@
                 </ToggleButton>
                 <ToggleButton x:Name="ChipRecent" Tag="Recent" Style="{StaticResource ChipStyle}" Click="Chip_Click" AutomationProperties.Name="최근">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="최근" />
+                        <TextBlock x:Name="ChipRecentText" Text="최근" />
                         <TextBlock Text="Ctrl+3" FontSize="11.5" Opacity="0.55" VerticalAlignment="Center" Margin="8,1,0,0" />
                     </StackPanel>
                 </ToggleButton>
