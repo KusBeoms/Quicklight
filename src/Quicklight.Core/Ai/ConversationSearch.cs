@@ -7,11 +7,16 @@ namespace Quicklight.Core.Ai;
 public static class ConversationSearch
 {
     /// <param name="all">In <see cref="ConversationStore.All"/> order (pinned, then newest), kept when the query is empty.</param>
-    public static IReadOnlyList<SearchResult> Find(IReadOnlyList<Conversation> all, string query, DateTime now, int limit = 50)
+    /// <param name="messagesOf">
+    /// A copy of a conversation's messages: pass <see cref="ConversationStore.MessagesOf"/> when the AI thread may be adding a reply
+    /// (reading the live list without the store's lock can throw). Defaults to the live list.
+    /// </param>
+    public static IReadOnlyList<SearchResult> Find(IReadOnlyList<Conversation> all, string query, DateTime now, int limit = 50,
+        Func<Conversation, IReadOnlyList<ChatMessage>>? messagesOf = null)
     {
         query = query.Trim();
-        // ToArray, not an enumerator: the AI thread may be adding a reply to the live list meanwhile.
-        var hits = all.Select(c => (c, messages: c.Messages.ToArray(), score: 0.0));
+        messagesOf ??= c => c.Messages;
+        var hits = all.Select(c => (c, messages: messagesOf(c), score: 0.0));
         if (query.Length > 0)
             // ponytail: fuzzy score on the title and each message's start, same bar as the recent-files scope; a full-text index if long chats need it.
             hits = hits.Select(h => h with { score = h.messages.Select(m => Clip(m.Text, 200)).Prepend(h.c.Title).Max(t => FuzzyMatcher.Score(query, t)) })
@@ -19,7 +24,7 @@ public static class ConversationSearch
         return hits.Take(limit).Select(h => ToResult(h.c, h.messages, now, h.score)).ToList();
     }
 
-    static SearchResult ToResult(Conversation c, ChatMessage[] messages, DateTime now, double score)
+    static SearchResult ToResult(Conversation c, IReadOnlyList<ChatMessage> messages, DateTime now, double score)
     {
         var last = messages.LastOrDefault(m => !m.IsError)?.Text ?? "";
         return new()

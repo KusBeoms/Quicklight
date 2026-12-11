@@ -628,7 +628,7 @@ public partial class MainWindow : Window
             }
             if (_scope == Scope.Conversations)
             {
-                Render(Ai is { } host ? Core.Ai.ConversationSearch.Find(host.Store.All, _lastQuery, DateTime.Now) : [], keepSelection: false);
+                Render(Ai is { } host ? Core.Ai.ConversationSearch.Find(host.Store.All, _lastQuery, DateTime.Now, messagesOf: host.Store.MessagesOf) : [], keepSelection: false);
                 return;
             }
             if (_scope == Scope.Clipboard)

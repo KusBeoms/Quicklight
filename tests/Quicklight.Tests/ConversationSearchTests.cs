@@ -28,7 +28,7 @@ public class ConversationSearchTests
 
     [Fact] public void Filters_by_title_and_messages()
     {
-        Assert.Equal(["pinned"], Find("환율").Select(r => r.Target));
+        Assert.Equal(["pinned"], Find("계산").Select(r => r.Target)); // only in the title
         Assert.Equal(["new"], Find("엑셀").Select(r => r.Target));
     }
 
