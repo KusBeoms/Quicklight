@@ -93,6 +93,32 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 - **설치** (`Installer.cs`): 게시된 단일 exe(`Assembly.Location` 이 빔)가 Program Files 밖에서, `HKCU\Software\Quicklight\Location` 도 이 경로가 아니고, 자동 실행(Run) 값도 이 exe를 가리키지 않고, `--updated` 도 아니면 설치 여부를 묻습니다(`OnStartup` 맨 앞, 뮤텍스 전). 예 → 자기 자신을 `runas --install` 로 띄워 `%ProgramFiles%\Quicklight\Quicklight.exe` 로 복사하고 `icacls` 로 Users(S-1-5-32-545)에 수정 권한을 줍니다(업데이터가 exe를 제자리에서 바꾸므로 권한 상승 없이 업데이트하기 위함). 복사 원본은 인자가 아니라 자기 자신(`ProcessPath`)입니다. 아니요 → `Location` 을 등록하고 그대로 실행(개발 설치 호환). 정상 시작마다 `Location` 을 갱신합니다. 설치 단계가 `HKLM\...\Uninstall\Quicklight` 에 앱 항목(`UninstallString` = `Quicklight.exe --uninstall`)을 씁니다. `--uninstall` 은 확인 후 Run 값과 `Location` 을 지우고 `--uninstall-elevated` 를 `runas` 로 띄웁니다. 그쪽이 모든 Quicklight 프로세스를 종료하고 앱 항목을 지운 뒤, 분리된 `cmd` 로 몇 초 뒤 설치 폴더를 삭제합니다(실행 중인 exe는 자기 자신을 못 지움). 설정과 기록은 지우지 않습니다.
 - **다른 폴더의 이전 버전**: 단일 인스턴스 뮤텍스를 못 잡았을 때 `StopOtherInstalls` 가 경로가 다르고 버전이 같거나 낮은 `Quicklight` 프로세스를 종료(`--mcp` 프로세스 포함)하고 뮤텍스를 10초 기다려 넘겨받습니다. 자동 실행은 같은 Run 값(`Quicklight`)이라 새 버전의 `Autostart.Sync` 가 덮어씁니다.
 
+## 문서 형식 판단
+
+`Docs/FormatRouter` 가 모델이 파일을 보기 전에 형식(`DocFormat`), MIME, 목적(`DocPurpose`), 이유를 정해 `DocRoute` 로 돌려줍니다. 문서 도구가 이것으로 담당 도구를 고릅니다. `Route` 는 없는 파일, 읽을 수 없는 파일, 깨진 ZIP 에도 예외 없이 확장자로 판단하고 Reason 에 적습니다. 파일은 `FileShare.ReadWrite | Delete` 로 열어 다른 프로그램이 연 파일도 읽습니다.
+
+판단 순서:
+1. `.pages .numbers .key .gdoc .gsheet .gslides` 는 읽지 않고 Unknown (Reason 에 Apple/Google 형식). 내보내기 안내는 `open_document` 몫.
+2. 앞 4KB 의 내용 서명이 확실하면 그것. 확장자와 다르면 내용을 따르고 Reason 에 적음. 일반 ISO 브랜드(`isom`, `mp42`)는 `.m4a`/`.mov` 확장자를 따름.
+3. 확장자.
+4. 확장자가 없거나 모르면 글로 추정: shebang(`python` → Python, `node` → JavaScript), JSON 으로 읽힘(`{`/`[` 로 시작, 4KB 에서 끊겨도 됨), `<svg`, `<!doctype html`/`<html`, 그 밖 올바른 UTF-8(NUL 없음)이면 Txt.
+5. `.h` 는 `ProjectHints.CppSources` 면 Cpp, 아니면 C. `.js` 는 `TsConfig` 여도 JavaScript.
+
+| 서명 | 형식 |
+|---|---|
+| `%PDF` | Pdf |
+| `89 50 4E 47 0D 0A 1A 0A` | Png |
+| `FF D8 FF` | Jpeg |
+| `GIF8` | Gif |
+| `RIFF....WEBP` | Webp |
+| `ID3`, MPEG 프레임 동기(`FF Ex`, 계층 00 제외) | Mp3 |
+| `....ftyp` + `M4A ` / `qt  ` / 그 밖 | M4a / Mov / Mp4 |
+| `PK 03 04` + `[Content_Types].xml` + `word/` / `xl/` / `ppt/` 항목 | Docx / Xlsx / Pptx |
+
+- **MIME**: `MimeOf(path)` 는 `HKCR\.ext` 의 `Content Type`, 없으면 내부 표. `Route` 는 정해진 형식이 있으면 내부 표를 씁니다(`.ts` 가 레지스트리에선 동영상인 PC 가 있음).
+- **목적** (`PurposeOf`, 대소문자 무시 부분 일치, 여럿이면 합침, 없으면 Read|Write): Run ← 실행, 돌려, 테스트, 빌드, 컴파일, run, build, test. Media ← 이미지, 사진, 그림, 영상, 동영상, 소리, 음악, 크기, 변환, 캡션, image, resize, convert. Write ← 써, 작성, 고쳐, 수정, 바꿔, 추가, 넣어, 지워, 만들어, write, edit, add. Read ← 읽어, 요약, 보여, 찾아, read, summarize.
+- **프로젝트 정보** (`ProjectHints.Scan(폴더, stopAt)`): 폴더와 그 위 3단계까지, `stopAt`(수정 모드 기준 폴더) 위로는 가지 않고 파일 이름만 봅니다. `tsconfig.json` → TsConfig, `pyproject.toml`/`setup.py`/`setup.cfg`/`requirements.txt`/`Pipfile` → PythonProject, `*.cpp`/`*.cc`/`*.cxx`/`*.hpp` → CppSources, `Cargo.toml` → Cargo, `*.csproj`/`*.sln` → CsProject, `package.json` → PackageJson.
+
 ## 빌드
 
 ```bat
