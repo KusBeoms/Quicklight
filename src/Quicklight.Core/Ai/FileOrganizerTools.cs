@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Quicklight.Core.Docs;
 
 namespace Quicklight.Core.Ai;
 
@@ -69,32 +70,9 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
 
     // ---- safety ----
 
-    /// <summary>The normalized path if it is allowed (absolute, inside the profile, not AppData, nothing hidden/system/reparse on the way); otherwise ArgumentException.</summary>
-    public string Check(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw new ArgumentException("절대 경로여야 합니다: " + path);
-        if (path.Split('\\', '/').Contains("..")) throw new ArgumentException("'..'는 쓸 수 없습니다: " + path);
-        string full;
-        try { full = Path.GetFullPath(path).TrimEnd('\\', '/'); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { throw new ArgumentException("잘못된 경로입니다: " + path); }
-        if (full.StartsWith(@"\\", StringComparison.Ordinal) && !_root.StartsWith(@"\\", StringComparison.Ordinal)) throw new ArgumentException("네트워크/장치 경로는 쓸 수 없습니다.");
-        if (Path.GetPathRoot(full)?.TrimEnd('\\', '/').Equals(full, StringComparison.OrdinalIgnoreCase) == true) throw new ArgumentException("드라이브 루트는 쓸 수 없습니다.");
-        if (!Under(full, _root)) throw new ArgumentException("사용자 폴더 밖입니다: " + full);
-        if (Under(full, Path.Combine(_root, "AppData"))) throw new ArgumentException("AppData는 건드릴 수 없습니다: " + full);
-        // Every existing piece below the profile: a junction or hidden/system item anywhere on the way is refused.
-        var cur = _root;
-        foreach (var part in full[_root.Length..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            cur = Path.Combine(cur, part);
-            FileAttributes a;
-            try { a = File.GetAttributes(cur); }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { break; }
-            if ((a & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) != 0) throw new ArgumentException("숨김/시스템/바로가기 항목은 건드릴 수 없습니다: " + cur);
-        }
-        return full;
-    }
+    /// <summary>The normalized path if it is allowed (<see cref="SafePaths.CheckUserPath"/> under this tool's root); otherwise ArgumentException.</summary>
+    public string Check(string? path) => SafePaths.CheckUserPath(path, _root);
 
-    static bool Under(string path, string dir) => path.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || path.Equals(dir, StringComparison.OrdinalIgnoreCase);
 
     static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
 
@@ -132,7 +110,7 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
             var to = !op.To.Contains('\\') && !op.To.Contains('/') ? Path.Combine(Path.GetDirectoryName(from)!, op.To) : op.To;
             to = Check(to);
             if (Directory.Exists(to) || dirs.Contains(to, StringComparer.OrdinalIgnoreCase)) to = Check(Path.Combine(to, Path.GetFileName(from))); // into a folder
-            if (Under(to, from)) throw new ArgumentException("폴더를 자기 안으로 옮길 수 없습니다: " + from);
+            if (SafePaths.Under(to, from)) throw new ArgumentException("폴더를 자기 안으로 옮길 수 없습니다: " + from);
             if (string.Equals(to, from, StringComparison.OrdinalIgnoreCase)) continue;
             to = Check(FreeName(to, Taken));
             moves.Add(new(from, to)); taken.Add(to); gone.Add(from);
@@ -143,7 +121,7 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
     static string Show(Move m)
     {
         var dir = Path.GetDirectoryName(m.From)!;
-        return $"{Path.GetFileName(m.From)} → {(Under(m.To, dir) ? m.To[(dir.Length + 1)..] : m.To)}";
+        return $"{Path.GetFileName(m.From)} → {(SafePaths.Under(m.To, dir) ? m.To[(dir.Length + 1)..] : m.To)}";
     }
 
     // ---- tools ----
