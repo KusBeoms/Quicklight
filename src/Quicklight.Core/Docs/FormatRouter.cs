@@ -112,10 +112,17 @@ public static class FormatRouter
         if (head.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return DocFormat.Jpeg;
         if (head.StartsWith("GIF8"u8)) return DocFormat.Gif;
         if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head[8..12].SequenceEqual("WEBP"u8)) return DocFormat.Webp;
-        // MPEG audio frame sync: 11 set bits, layer not "reserved" (ADTS AAC has layer 00).
-        if (head.StartsWith("ID3"u8) || head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0 && (head[1] & 0x06) != 0) return DocFormat.Mp3;
+        // MPEG audio frame sync: 11 set bits and layer III only (FF FB/F3/E3); FF FE is a UTF-16 LE BOM, ADTS AAC has layer 00.
+        if (head.StartsWith("ID3"u8) || head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0 && (head[1] & 0x06) == 0x02) return DocFormat.Mp3;
         if (head.Length >= 12 && head[4..8].SequenceEqual("ftyp"u8))
-            return head[8..12].SequenceEqual("M4A "u8) ? DocFormat.M4a : head[8..12].SequenceEqual("qt  "u8) ? DocFormat.Mov : DocFormat.Mp4;
+        {
+            var brand = Encoding.ASCII.GetString(head[8..12]);
+            if (brand is "M4A ") return DocFormat.M4a;
+            if (brand is "qt  ") return DocFormat.Mov;
+            // HEIC/AVIF photos are ISO BMFF too: not a certain signature, the extension decides.
+            if (brand is "heic" or "heix" or "mif1" or "msf1" or "avif" or "avis") return DocFormat.Unknown;
+            return DocFormat.Mp4;
+        }
         if (head.StartsWith("PK\u0003\u0004"u8)) return DocFormat.Unknown;
         return SniffText(head.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? head[3..] : head);
     }
@@ -230,7 +237,8 @@ public static class FormatRouter
     {
         try
         {
-            using var zip = new ZipArchive(Open(path), ZipArchiveMode.Read);
+            using var fs = Open(path);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
             if (zip.GetEntry("[Content_Types].xml") == null) return DocFormat.Unknown;
             foreach (var e in zip.Entries)
             {

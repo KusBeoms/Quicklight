@@ -41,6 +41,13 @@ public class FormatRouterTests : IDisposable
     [InlineData("00000018667479704D344120", DocFormat.M4a)]
     [InlineData("00000014667479707174202000000000", DocFormat.Mov)]
     [InlineData("0000001C6674797069736F6D", DocFormat.Mp4)]
+    [InlineData("FFF3906400000000", DocFormat.Mp3)]
+    [InlineData("FFE3906400000000", DocFormat.Mp3)]
+    [InlineData("FFFE680069000A00", DocFormat.Unknown)]   // UTF-16 LE BOM + "hi\n", not an MPEG frame
+    [InlineData("FFF1508000000000", DocFormat.Unknown)]   // ADTS AAC (layer 00)
+    [InlineData("00000018667479706865696300000000", DocFormat.Unknown)]   // heic
+    [InlineData("000000186674797061766966", DocFormat.Unknown)]           // avif
+    [InlineData("00000018667479706D696631", DocFormat.Unknown)]           // mif1
     [InlineData("000102030405", DocFormat.Unknown)]
     [InlineData("", DocFormat.Unknown)]
     public void Signature(string hex, DocFormat expected) => Assert.Equal(expected, FormatRouter.Sniff(Convert.FromHexString(hex)));
@@ -109,6 +116,25 @@ public class FormatRouterTests : IDisposable
     [Fact]
     public void Generic_mp4_brand_keeps_m4a_extension() =>
         Assert.Equal(DocFormat.M4a, FormatRouter.Route(Write("a.m4a", Convert.FromHexString("0000001C667479706D703432")), "", No).Format);
+
+    [Theory]
+    [InlineData("a.txt", DocFormat.Txt)]
+    [InlineData("a.json", DocFormat.Json)]
+    [InlineData("a.cs", DocFormat.CSharp)]
+    public void Utf16_text_routes_by_extension(string name, DocFormat expected)
+    {
+        var r = FormatRouter.Route(Write(name, Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("{\"a\": 1}")).ToArray()), "", No);
+        Assert.Equal(expected, r.Format);
+        Assert.Contains("확장자", r.Reason);
+    }
+
+    [Fact]
+    public void Heic_photo_is_not_mp4()
+    {
+        var r = FormatRouter.Route(Write("a.heic", Convert.FromHexString("00000018667479706865696300000000")), "", No);
+        Assert.NotEqual(DocFormat.Mp4, r.Format);
+        Assert.Equal(DocFormat.Unknown, r.Format);
+    }
 
     [Fact]
     public void Extension_wins_over_text_guess() =>

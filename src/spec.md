@@ -111,8 +111,8 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 | `FF D8 FF` | Jpeg |
 | `GIF8` | Gif |
 | `RIFF....WEBP` | Webp |
-| `ID3`, MPEG 프레임 동기(`FF Ex`, 계층 00 제외) | Mp3 |
-| `....ftyp` + `M4A ` / `qt  ` / 그 밖 | M4a / Mov / Mp4 |
+| `ID3`, MPEG 계층 III 프레임 동기(`FF FB`/`FF F3`/`FF E3` 류, `FF FE` 는 UTF-16 BOM 이라 제외) | Mp3 |
+| `....ftyp` + `M4A ` / `qt  ` / `heic heix mif1 msf1 avif avis` / 그 밖 | M4a / Mov / 확실하지 않음(확장자로) / Mp4 |
 | `PK 03 04` + `[Content_Types].xml` + `word/` / `xl/` / `ppt/` 항목 | Docx / Xlsx / Pptx |
 
 - **MIME**: `MimeOf(path)` 는 `HKCR\.ext` 의 `Content Type`, 없으면 내부 표. `Route` 는 정해진 형식이 있으면 내부 표를 씁니다(`.ts` 가 레지스트리에선 동영상인 PC 가 있음).
