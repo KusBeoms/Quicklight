@@ -27,7 +27,7 @@ public sealed partial class AgentDesktopTools : IAgentTools
             Schema([("app", "string", "앱 이름 (root를 쓰면 생략)"), ("root", "string", "여기서부터 읽을 ref"), ("skeleton", "boolean", "얕게(깊이 3)만 읽기")]), ToolRisk.Read),
         new("ui_find", "앱에서 역할과 이름으로 UI 요소를 찾아 ref를 얻습니다.",
             Schema([("app", "string", "앱 이름"), ("role", "string", "button, textfield, menuitem 등"), ("name", "string", "요소 이름(일부 일치)")], "app"), ToolRisk.Read),
-        new("ui_screenshot", "화면(app을 주면 그 앱 창)을 PNG로 저장하고 파일 경로를 알려 줍니다.", Schema([("app", "string", "앱 이름 (생략하면 전체 화면)")]), ToolRisk.Read),
+        new("ui_screenshot", "화면(app을 주면 그 앱 창)을 찍어 그림으로 봅니다.", Schema([("app", "string", "앱 이름 (생략하면 전체 화면)")]), ToolRisk.Read),
         new("ui_click", "ref 요소를 클릭합니다.", Schema([("ref", "string", "ui_snapshot/ui_find가 준 ref")], "ref"), ToolRisk.Irreversible),
         new("ui_set_value", "텍스트 입력란(ref)의 내용을 주어진 텍스트로 바꿉니다.",
             Schema([("ref", "string", "입력란 ref"), ("text", "string", "넣을 텍스트")], "ref", "text"), ToolRisk.Irreversible),
@@ -50,7 +50,8 @@ public sealed partial class AgentDesktopTools : IAgentTools
         var r = await AgentDesktop.RunAsync(["--session", _session, .. cli], ct);
         if (r.Raw.Length == 0) return $"오류 {r.ErrorCode}: {r.ErrorMessage}";
         if (r.Ok && r.Data is not null) Remember(r.Data);
-        if (name == "ui_screenshot" && r.Ok) return "스크린샷을 저장했습니다: " + cli[^1];
+        // The IMAGE_FILE line is how AiSession takes the picture to the model (its own screenshots folder only), like look_at_screen.
+        if (name == "ui_screenshot" && r.Ok) return "스크린샷을 찍었습니다.\nIMAGE_FILE:" + cli[^1];
         return Truncate(r.Raw);
     }
 

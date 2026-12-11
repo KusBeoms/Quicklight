@@ -228,6 +228,19 @@ public class AgentDesktopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_screenshot_hands_its_picture_to_the_session()
+    {
+        // v1.3.1 answers a screenshot with the file it wrote (size and path made up)
+        Fake("""echo {"version":"2.6","ok":true,"command":"screenshot","data":{"format":"png","height":900,"path":"x.png","scale_factor":1.0,"width":1600}}""");
+        var text = await new AgentDesktopTools().CallAsync("ui_screenshot", new JsonObject { ["app"] = "Notepad" }, default);
+
+        var line = Assert.Single(text.Split('\n'), l => l.StartsWith("IMAGE_FILE:", StringComparison.Ordinal));
+        var path = line["IMAGE_FILE:".Length..].Trim();
+        Assert.Contains(path, File.ReadAllText(ArgsFile)); // the file the program was told to write
+        Assert.True(AiSession.IsToolImage(path)); // a folder the session takes pictures from
+    }
+
+    [Fact]
     public async Task The_consent_line_names_the_element_the_model_looked_at()
     {
         Fake("""echo {"ok":true,"data":{"matches":[{"ref_id":"@s1:e5","role":"button","name":"Save"}]}}""");
