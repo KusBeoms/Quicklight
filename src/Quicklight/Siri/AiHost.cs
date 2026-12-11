@@ -89,11 +89,12 @@ public sealed class AiHost : IConsent, IDisposable
         PurgeOld();
     }
 
-    /// <summary>Applies "대화 유지": conversations older than the chosen period go (pinned ones stay).</summary>
+    /// <summary>Applies "대화 유지": conversations older than the chosen period go (pinned ones stay). Edit sandboxes go after 7 days.</summary>
     public void PurgeOld()
     {
         TimeSpan? age = _settings.AiKeepConversations switch { "30d" => TimeSpan.FromDays(30), "1y" => TimeSpan.FromDays(365), _ => null };
         if (age is { } a) Store.PurgeOlderThan(a);
+        Quicklight.Core.Docs.EditWorkspace.PurgeOlderThan(TimeSpan.FromDays(7));
     }
 
     // ---------- asking ----------
