@@ -7,7 +7,7 @@ namespace Quicklight.Core.Ai;
 /// <summary>
 /// Lets the AI list and organize folders. Everything is confined to the user profile (not AppData), nothing is deleted or
 /// overwritten (a clash gets " (2)"), the whole batch is validated before one consent, and every batch is journaled so it can be undone.
-/// The tools are marked read-only only because this class asks the consent itself, after validating and before changing anything.
+/// organize and undo are AsksItself: this class asks the consent (a <see cref="PermissionGate"/>) itself, after validating and before changing anything.
 /// </summary>
 public sealed class FileOrganizerTools(IConsent consent, string? root = null, string? journalPath = null) : IAgentTools
 {
@@ -29,7 +29,7 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
     static readonly AgentTool[] All =
     [
         new("list_folder", "폴더의 파일과 하위 폴더(이름, 크기, 수정 시각)를 최대 500개까지 읽습니다. 정리하기 전에 먼저 호출하세요.",
-            Schema(new() { ["path"] = P("string", "폴더의 절대 경로"), ["recursive"] = P("boolean", "하위 폴더까지 읽기 (기본 false)") }, "path"), true),
+            Schema(new() { ["path"] = P("string", "폴더의 절대 경로"), ["recursive"] = P("boolean", "하위 폴더까지 읽기 (기본 false)") }, "path"), ToolRisk.Read),
         new("organize", "파일/폴더를 옮기거나 이름을 바꾸거나 폴더를 만듭니다. 한꺼번에 모아서 한 번에 보내세요(최대 1000개). 삭제와 덮어쓰기는 없고, 이름이 겹치면 ' (2)'가 붙습니다. 사용자 확인은 이 도구가 한 번 받습니다.",
             Schema(new()
             {
@@ -43,8 +43,8 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
                         ["to"] = P("string", "새 절대 경로. rename은 새 이름만 써도 됨. 기존 폴더를 주면 그 안으로 옮김"),
                     }, "op", "to"),
                 },
-            }, "operations"), true),
-        new("undo_last_organize", "가장 최근의 정리(organize)를 되돌립니다.", Schema([]), true),
+            }, "operations"), ToolRisk.Write, AsksItself: true),
+        new("undo_last_organize", "가장 최근의 정리(organize)를 되돌립니다.", Schema([]), ToolRisk.Write, AsksItself: true),
     ];
 
     public IReadOnlyList<AgentTool> Tools => All;
@@ -174,7 +174,7 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
         var sb = new StringBuilder($"파일 {moves.Count}개 이동/이름 변경" + (dirs.Count > 0 ? $", 폴더 {dirs.Count}개 만들기" : "") + "\n");
         foreach (var l in dirs.Select(d => "새 폴더: " + d).Concat(moves.Select(Show)).Take(ShownLines)) sb.AppendLine(AgentDesktopTools.Clean(l, 200));
         if (moves.Count + dirs.Count > ShownLines) sb.AppendLine($"… 외 {moves.Count + dirs.Count - ShownLines}개");
-        if (!await consent.ConfirmAsync(sb.ToString().TrimEnd(), ct)) return "사용자가 거절했습니다";
+        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write), ct)) return "사용자가 거절했습니다";
 
         var made = new List<string>(); var done = new List<Move>(); string? failure = null;
         try
@@ -215,7 +215,7 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
         var sb = new StringBuilder($"방금 정리를 되돌립니다: 파일 {plan.Count}개" + (skipped.Count > 0 ? $" (되돌릴 수 없는 {skipped.Count}개 제외)" : "") + "\n");
         foreach (var m in plan.Take(ShownLines)) sb.AppendLine(AgentDesktopTools.Clean(Show(m), 200));
         if (plan.Count > ShownLines) sb.AppendLine($"… 외 {plan.Count - ShownLines}개");
-        if (!await consent.ConfirmAsync(sb.ToString().TrimEnd(), ct)) return "사용자가 거절했습니다";
+        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write), ct)) return "사용자가 거절했습니다";
 
         int back = 0;
         foreach (var m in plan)

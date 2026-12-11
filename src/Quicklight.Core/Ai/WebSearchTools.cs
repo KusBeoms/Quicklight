@@ -34,7 +34,7 @@ public sealed partial class WebSearchTools(Func<bool> enabled, Func<string?>? se
                 ["maxAge"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("1d", "7d", "1m", "1y"), ["description"] = "Only recent results." },
             },
             ["required"] = new JsonArray("query"),
-        }, ReadOnly: true);
+        }, ToolRisk.Read);
 
     static readonly AgentTool ReadPage = new("read_page",
         "Read one web page whose address the user typed or selected (\"summarize this link\"). It cannot open other addresses; use web_search for those.",
@@ -43,7 +43,7 @@ public sealed partial class WebSearchTools(Func<bool> enabled, Func<string?>? se
             ["type"] = "object",
             ["properties"] = new JsonObject { ["url"] = new JsonObject { ["type"] = "string", ["description"] = "The address, exactly as the user wrote it." } },
             ["required"] = new JsonArray("url"),
-        }, ReadOnly: true);
+        }, ToolRisk.Read);
 
     // Offered even when it cannot work: the model then says why instead of looking for another way.
     public IReadOnlyList<AgentTool> Tools => !enabled() ? [] : userTexts is null ? [Search] : [Search, ReadPage];

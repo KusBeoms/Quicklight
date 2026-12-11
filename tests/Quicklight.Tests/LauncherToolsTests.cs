@@ -9,10 +9,10 @@ public class LauncherToolsTests
 {
     static readonly DateTime T0 = new(2026, 1, 1, 15, 0, 0);
 
-    static (LauncherTools Tools, List<(DateTime, string)> Sched, List<string> Ctl, List<string> Cancelled) Make(bool allow = true)
+    static (LauncherTools Tools, List<(DateTime, string)> Sched, List<string> Ctl, List<string> Cancelled) Make(bool allow = true, List<ToolRisk>? asked = null)
     {
         List<(DateTime, string)> sched = []; List<string> ctl = [], cancelled = [];
-        var tools = new LauncherTools((_, _) => Task.FromResult(allow), () => T0, (d, m) => sched.Add((d, m)),
+        var tools = new LauncherTools((r, _) => { asked?.Add(r.Risk); return Task.FromResult(allow); }, () => T0, (d, m) => sched.Add((d, m)),
             () => [new PendingTimer("abc", T0.AddMinutes(5), "빨래")], cancelled.Add, ctl.Add);
         return (tools, sched, ctl, cancelled);
     }
@@ -53,18 +53,23 @@ public class LauncherToolsTests
     [Fact]
     public async Task SystemControlDispatchAndConsent()
     {
-        var (t, _, ctl, _) = Make();
+        List<ToolRisk> asked = [];
+        var (t, _, ctl, _) = Make(asked: asked);
         await Call(t, "system_control", """{"action":"volume_set","value":20}""");
         await Call(t, "system_control", """{"action":"volume_change","value":-10}""");
         await Call(t, "system_control", """{"action":"dark_mode"}""");
         await Call(t, "system_control", """{"action":"bluetooth_off"}""");
         Assert.Equal(["ctl:vol:20", "ctl:vol:-10", "ctl:dark", "ctl:bt:off"], ctl);
+        Assert.Equal([ToolRisk.Write, ToolRisk.Write, ToolRisk.Write, ToolRisk.Irreversible], asked); // the gate decides by these
         Assert.StartsWith("인자 오류", await Call(t, "system_control", """{"action":"volume_set","value":150}"""));
+        Assert.Equal(4, asked.Count); // bad arguments are refused before asking
+        var tool = t.Tools.Single(x => x.Name == "system_control");
+        Assert.True(tool.AsksItself);
 
         var (denied, _, ctl2, _) = Make(allow: false);
         Assert.Contains("거절", await Call(denied, "system_control", """{"action":"wifi_off"}"""));
-        await Call(denied, "system_control", """{"action":"wifi_on"}""");
-        Assert.Equal(["ctl:wifi:on"], ctl2);
+        Assert.Contains("거절", await Call(denied, "system_control", """{"action":"wifi_on"}"""));
+        Assert.Empty(ctl2);
     }
 
     [Fact]

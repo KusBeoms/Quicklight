@@ -154,7 +154,8 @@ public class AgentDesktopTests : IDisposable
         Fake(Ok);
         Assert.Equal(["ui_list_windows", "ui_snapshot", "ui_find", "ui_screenshot", "ui_click", "ui_set_value", "ui_press", "ui_launch"], tools.Tools.Select(t => t.Name));
         Assert.All(tools.Tools.Where(t => t.Name is "ui_list_windows" or "ui_snapshot" or "ui_find" or "ui_screenshot"), t => Assert.True(t.ReadOnly));
-        Assert.All(tools.Tools.Where(t => t.Name is "ui_click" or "ui_set_value" or "ui_press" or "ui_launch"), t => Assert.False(t.ReadOnly));
+        Assert.All(tools.Tools.Where(t => t.Name is "ui_click" or "ui_set_value" or "ui_press"), t => Assert.Equal(ToolRisk.Irreversible, t.Risk));
+        Assert.Equal(ToolRisk.Write, tools.Tools.Single(t => t.Name == "ui_launch").Risk);
     }
 
     [Fact]

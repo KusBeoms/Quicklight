@@ -13,7 +13,7 @@ public class FileOrganizerTests : IDisposable
     sealed class Consent : IConsent
     {
         public List<string> Asked = [];
-        public Task<bool> ConfirmAsync(string summary, CancellationToken ct) { Asked.Add(summary); return Task.FromResult(true); }
+        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); return Task.FromResult(true); }
     }
 
     public FileOrganizerTests()

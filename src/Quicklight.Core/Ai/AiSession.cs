@@ -15,7 +15,7 @@ public sealed record RemoteModel(string Key, string Model);
 /// <summary>
 /// A chat with the downloaded model, or with one on OpenRouter (<see cref="RemoteModel"/>). Locally, llama-server runs hidden on a local port while the AI is in use and ends after a
 /// while idle (it holds the whole model in RAM) or when Quicklight ends. A question runs a tool loop: the model may call
-/// tools (search, computer control); read-only ones run at once, the rest only after the user agrees.
+/// tools (search, computer control); each goes through the consent, which runs it at once or asks by the permission level.
 /// </summary>
 public sealed partial class AiSession : IDisposable
 {
@@ -200,13 +200,18 @@ public sealed partial class AiSession : IDisposable
         }
         catch (JsonException) { return Label("도구 인자가 올바른 JSON이 아닙니다."); }
 
+        bool searching = false;
         try
         {
-            if (!found.Tool.ReadOnly)
+            // Every tool goes through the consent (the permission gate decides by level); one that asks inside is not asked twice.
+            // Without a consent handler only reading tools run.
+            if (!found.Tool.AsksItself)
             {
-                if (_consent is null || !await _consent.ConfirmAsync(found.Source.Describe(name, args), ct)) return Label(Declined);
+                bool allowed = _consent is null ? found.Tool.ReadOnly
+                    : await _consent.ConfirmAsync(new ConsentRequest(found.Source.Describe(name, args), found.Tool.Risk), ct);
+                if (!allowed) return Label(Declined);
             }
-            else Raise(AiState.Searching);
+            if (found.Tool.ReadOnly) { searching = true; Raise(AiState.Searching); }
             return Label(await found.Source.CallAsync(name, args, ct));
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
@@ -216,7 +221,7 @@ public sealed partial class AiSession : IDisposable
         }
         finally
         {
-            if (found.Tool.ReadOnly) Raise(AiState.Working);
+            if (searching) Raise(AiState.Working);
         }
     }
 

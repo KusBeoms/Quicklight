@@ -3,8 +3,12 @@ using System.Text.Json.Nodes;
 namespace Quicklight.Core.Ai;
 
 /// <param name="Schema">JSON Schema of the parameters (an object schema).</param>
-/// <param name="ReadOnly">Runs without asking; everything else needs the user's consent each time.</param>
-public sealed record AgentTool(string Name, string Description, JsonObject Schema, bool ReadOnly);
+/// <param name="Risk">What the permission level (<see cref="PermissionGate"/>) weighs before the tool runs.</param>
+/// <param name="AsksItself">The tool asks the gate inside (after validating, or per action), so the session does not ask first.</param>
+public sealed record AgentTool(string Name, string Description, JsonObject Schema, ToolRisk Risk, bool AsksItself = false)
+{
+    public bool ReadOnly => Risk == ToolRisk.Read;
+}
 
 /// <summary>A set of tools the model may call (computer control, the MCP search tools).</summary>
 public interface IAgentTools
@@ -21,8 +25,8 @@ public interface IAgentTools
     string Describe(string name, JsonObject args);
 }
 
-/// <summary>Asks the user before a tool changes anything.</summary>
+/// <summary>Asks the user before a tool runs (the UI's card), or decides by the permission level (<see cref="PermissionGate"/>).</summary>
 public interface IConsent
 {
-    Task<bool> ConfirmAsync(string summary, CancellationToken ct);
+    Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct);
 }

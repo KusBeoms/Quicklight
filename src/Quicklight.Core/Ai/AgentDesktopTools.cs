@@ -22,18 +22,18 @@ public sealed partial class AgentDesktopTools : IAgentTools
 
     static readonly AgentTool[] All =
     [
-        new("ui_list_windows", "열려 있는 창 목록(앱 이름, 제목, 창 id)을 읽습니다.", Schema([]), true),
+        new("ui_list_windows", "열려 있는 창 목록(앱 이름, 제목, 창 id)을 읽습니다.", Schema([]), ToolRisk.Read),
         new("ui_snapshot", "앱 창의 UI 요소 트리를 읽습니다. 클릭할 수 있는 요소에는 ref(@s123:e4)가 붙습니다. 큰 앱은 skeleton=true로 먼저 훑고, 필요한 부분의 ref를 root로 다시 읽으세요.",
-            Schema([("app", "string", "앱 이름 (root를 쓰면 생략)"), ("root", "string", "여기서부터 읽을 ref"), ("skeleton", "boolean", "얕게(깊이 3)만 읽기")]), true),
+            Schema([("app", "string", "앱 이름 (root를 쓰면 생략)"), ("root", "string", "여기서부터 읽을 ref"), ("skeleton", "boolean", "얕게(깊이 3)만 읽기")]), ToolRisk.Read),
         new("ui_find", "앱에서 역할과 이름으로 UI 요소를 찾아 ref를 얻습니다.",
-            Schema([("app", "string", "앱 이름"), ("role", "string", "button, textfield, menuitem 등"), ("name", "string", "요소 이름(일부 일치)")], "app"), true),
-        new("ui_screenshot", "화면(app을 주면 그 앱 창)을 PNG로 저장하고 파일 경로를 알려 줍니다.", Schema([("app", "string", "앱 이름 (생략하면 전체 화면)")]), true),
-        new("ui_click", "ref 요소를 클릭합니다.", Schema([("ref", "string", "ui_snapshot/ui_find가 준 ref")], "ref"), false),
+            Schema([("app", "string", "앱 이름"), ("role", "string", "button, textfield, menuitem 등"), ("name", "string", "요소 이름(일부 일치)")], "app"), ToolRisk.Read),
+        new("ui_screenshot", "화면(app을 주면 그 앱 창)을 PNG로 저장하고 파일 경로를 알려 줍니다.", Schema([("app", "string", "앱 이름 (생략하면 전체 화면)")]), ToolRisk.Read),
+        new("ui_click", "ref 요소를 클릭합니다.", Schema([("ref", "string", "ui_snapshot/ui_find가 준 ref")], "ref"), ToolRisk.Irreversible),
         new("ui_set_value", "텍스트 입력란(ref)의 내용을 주어진 텍스트로 바꿉니다.",
-            Schema([("ref", "string", "입력란 ref"), ("text", "string", "넣을 텍스트")], "ref", "text"), false),
+            Schema([("ref", "string", "입력란 ref"), ("text", "string", "넣을 텍스트")], "ref", "text"), ToolRisk.Irreversible),
         new("ui_press", "키 조합을 누릅니다. 예: return, tab, ctrl+s. 위험한 단축키(alt+f4, win+r 등)는 거절됩니다.",
-            Schema([("keys", "string", "키 조합"), ("app", "string", "대상 앱 이름 (생략하면 맨 앞 창)")], "keys"), false),
-        new("ui_launch", "프로그램을 실행합니다. 실행 파일의 전체 경로가 필요합니다.", Schema([("path", "string", "절대 경로")], "path"), false),
+            Schema([("keys", "string", "키 조합"), ("app", "string", "대상 앱 이름 (생략하면 맨 앞 창)")], "keys"), ToolRisk.Irreversible),
+        new("ui_launch", "프로그램을 실행합니다. 실행 파일의 전체 경로가 필요합니다.", Schema([("path", "string", "절대 경로")], "path"), ToolRisk.Write),
     ];
 
     public int Priority => 90; // operating the screen is the last resort

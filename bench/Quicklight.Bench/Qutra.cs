@@ -17,9 +17,9 @@ sealed class Recorder(McpToolSource mcp, IConsent consent) : IAgentTools
     // The launcher's screen tools live in the WPF project; their definitions, copied.
     static readonly AgentTool[] Screen =
     [
-        new("get_context", "The user's context from the moment they opened Quicklight: the window that was in front (title and program), the files selected in File Explorer, and the text selected in that app. Use it when the user says 'this', 'this file', 'the selected text' or similar.", Empty, true),
+        new("get_context", "The user's context from the moment they opened Quicklight: the window that was in front (title and program), the files selected in File Explorer, and the text selected in that app. Use it when the user says 'this', 'this file', 'the selected text' or similar.", Empty, ToolRisk.Read),
         new("look_at_screen", "Captures the window the user was working in (or the whole screen) and returns the text recognized in it; when the AI model can see pictures, the picture is attached too. Use it when the user asks about what is on the screen, in this window, or about an error or page they are looking at.",
-            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["target"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("window", "screen") } } }, true),
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["target"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("window", "screen") } } }, ToolRisk.Read),
     ];
 
     readonly LauncherTools _launcher = new();
@@ -88,7 +88,7 @@ sealed class Consent : IConsent
 {
     public bool Allow { get; set; } = true;
     public List<string> Asked { get; } = [];
-    public Task<bool> ConfirmAsync(string summary, CancellationToken ct) { Asked.Add(summary); return Task.FromResult(Allow); }
+    public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); return Task.FromResult(Allow); }
 }
 
 /// <summary>Runs the Qutra cases on the real model, each <c>reps</c> times.</summary>
@@ -97,9 +97,10 @@ static class Qutra
     public static async Task<(List<ItemResult> Items, double WarmUpMs)> RunAsync(InProcessSearch search, IReadOnlyList<Case> cases, int reps, Action<string> log)
     {
         var consent = new Consent();
-        var recorder = new Recorder(new McpToolSource(new McpServer(search.Engine, search.Everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))), consent);
+        var gate = new PermissionGate(consent, () => PermissionLevel.Read); // the default setting, as in the app
+        var recorder = new Recorder(new McpToolSource(new McpServer(search.Engine, search.Everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))), gate);
         var store = new ConversationStore(null);
-        using var session = new AiSession(store, [recorder], consent);
+        using var session = new AiSession(store, [recorder], gate);
         var work = Path.Combine(Path.GetTempPath(), "ql-bench-qutra");
         Directory.CreateDirectory(work);
         try

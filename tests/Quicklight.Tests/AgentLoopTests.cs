@@ -30,16 +30,17 @@ public class AgentLoopTests
         public string Describe(string name, JsonObject args) => "설명 " + name;
     }
 
+    /// <summary>The confirmation card; the session reaches it through a <see cref="PermissionGate"/> as in the app.</summary>
     sealed class FakeConsent(bool answer) : IConsent
     {
         public List<string> Asked { get; } = [];
-        public Task<bool> ConfirmAsync(string summary, CancellationToken ct) { Asked.Add(summary); return Task.FromResult(answer); }
+        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); return Task.FromResult(answer); }
     }
 
     static readonly JsonObject NoArgs = new() { ["type"] = "object", ["properties"] = new JsonObject() };
 
-    static AgentTool Read(string name = "look") => new(name, "읽기", (JsonObject)NoArgs.DeepClone(), true);
-    static AgentTool Write(string name = "change") => new(name, "바꾸기", (JsonObject)NoArgs.DeepClone(), false);
+    static AgentTool Read(string name = "look") => new(name, "읽기", (JsonObject)NoArgs.DeepClone(), ToolRisk.Read);
+    static AgentTool Write(string name = "change") => new(name, "바꾸기", (JsonObject)NoArgs.DeepClone(), ToolRisk.Write);
 
     static string Call(string name, string args = "{}", string id = "c1") =>
         new JsonObject
@@ -58,10 +59,11 @@ public class AgentLoopTests
     static string Answer(string text) =>
         new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = text } }) }.ToJsonString();
 
-    static (AiSession Session, ConversationStore Store, List<AiState> States) Create(Scripted handler, IAgentTools? tools = null, IConsent? consent = null)
+    static (AiSession Session, ConversationStore Store, List<AiState> States) Create(Scripted handler, IAgentTools? tools = null, IConsent? consent = null,
+        PermissionLevel level = PermissionLevel.Read)
     {
         var store = new ConversationStore(null);
-        var session = new AiSession(store, tools is null ? [] : [tools], consent, handler);
+        var session = new AiSession(store, tools is null ? [] : [tools], consent is null ? null : new PermissionGate(consent, () => level), handler);
         var states = new List<AiState>();
         session.StateChanged += states.Add;
         return (session, store, states);
@@ -156,6 +158,34 @@ public class AgentLoopTests
 
         Assert.Empty(tools.Calls);
         Assert.Contains("사용자가 거절했습니다", Assert.Single(ToolMessages(handler.Requests[1])));
+    }
+
+    [Fact]
+    public async Task Read_tool_asks_in_manual_level()
+    {
+        var tools = new FakeTools(Read());
+        var consent = new FakeConsent(false);
+        var handler = new Scripted(Call("look"), Answer("ok"));
+        var (session, store, _) = Create(handler, tools, consent, PermissionLevel.Manual);
+
+        await session.AskAsync(store.Create(), "봐 줘", null, default);
+
+        Assert.Equal(["설명 look"], consent.Asked);
+        Assert.Empty(tools.Calls);
+        Assert.Contains("사용자가 거절했습니다", Assert.Single(ToolMessages(handler.Requests[1])));
+    }
+
+    [Fact]
+    public async Task AsksItself_tool_is_not_asked_twice()
+    {
+        var tools = new FakeTools(new AgentTool("organize", "정리", (JsonObject)NoArgs.DeepClone(), ToolRisk.Write, AsksItself: true));
+        var consent = new FakeConsent(false);
+        var (session, store, _) = Create(new Scripted(Call("organize"), Answer("ok")), tools, consent, PermissionLevel.Manual);
+
+        await session.AskAsync(store.Create(), "정리해", null, default);
+
+        Assert.Empty(consent.Asked); // the tool asks inside, the session does not
+        Assert.Single(tools.Calls);
     }
 
     [Fact]

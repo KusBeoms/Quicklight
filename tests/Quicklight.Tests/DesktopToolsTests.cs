@@ -46,11 +46,11 @@ public class DesktopToolsTests : IDisposable
     public void ReadFileRefusesWhereSecretsLive(string path) => Assert.Throws<ArgumentException>(() => DesktopTools.CheckReadable(path));
 
     [Fact]
-    public async Task OnlyCopyingAsksFirst()
+    public async Task CopyingAndArrangingAreNotReadOnly()
     {
         string? copied = null;
         var tools = new DesktopTools(() => "복사해 둔 글", t => copied = t);
-        Assert.Equal(["copy_text"], tools.Tools.Where(t => !t.ReadOnly).Select(t => t.Name));
+        Assert.Equal([("copy_text", ToolRisk.Write), ("arrange_window", ToolRisk.Irreversible)], tools.Tools.Where(t => !t.ReadOnly).Select(t => (t.Name, t.Risk)));
         Assert.Equal("복사해 둔 글", await Call(tools, "read_clipboard", new { }));
         await Call(tools, "copy_text", new { text = "새 글" });
         Assert.Equal("새 글", copied);

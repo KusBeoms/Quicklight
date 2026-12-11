@@ -23,15 +23,15 @@ public sealed partial class DesktopTools(Func<string>? readClipboard = null, Act
     static readonly AgentTool[] All =
     [
         new("read_file", "문서의 글을 읽습니다 (텍스트, 코드, Word, PowerPoint, Excel, hwpx, PDF 읽기를 설치했으면 PDF). 파일의 내용을 묻거나 요약해 달라고 하면 get_context나 search로 경로를 알아낸 뒤 이 도구로 읽으세요.",
-            Schema(new() { ["path"] = Prop("string", "파일의 절대 경로"), ["offset"] = Prop("number", "긴 문서에서 이어 읽을 글자 위치 (기본 0)") }, "path"), true),
-        new("read_clipboard", "클립보드에 있는 글(또는 복사한 파일 목록)을 읽습니다. '방금 복사한 것'이라고 하면 쓰세요.", Schema([]), true),
-        new("copy_text", "글을 클립보드에 복사합니다. 지금 클립보드 내용은 바뀝니다.", Schema(new() { ["text"] = Prop("string", "복사할 글") }, "text"), false),
+            Schema(new() { ["path"] = Prop("string", "파일의 절대 경로"), ["offset"] = Prop("number", "긴 문서에서 이어 읽을 글자 위치 (기본 0)") }, "path"), ToolRisk.Read),
+        new("read_clipboard", "클립보드에 있는 글(또는 복사한 파일 목록)을 읽습니다. '방금 복사한 것'이라고 하면 쓰세요.", Schema([]), ToolRisk.Read),
+        new("copy_text", "글을 클립보드에 복사합니다. 지금 클립보드 내용은 바뀝니다.", Schema(new() { ["text"] = Prop("string", "복사할 글") }, "text"), ToolRisk.Write),
         new("arrange_window", "열린 창을 앞으로 가져오거나 화면의 왼쪽/오른쪽/위/아래 절반, 최대화, 최소화로 배치합니다. 두 창을 나란히 놓으려면 left와 right로 두 번 부르세요. 창은 닫지 않습니다.",
             Schema(new()
             {
                 ["window"] = Prop("string", "창 제목이나 프로그램 이름의 일부 (list_windows에 보이는 것, 예: chrome, 메모장)"),
                 ["place"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(Places.Select(p => (JsonNode)p).ToArray()) },
-            }, "window", "place"), true),
+            }, "window", "place"), ToolRisk.Irreversible),
     ];
 
     public IReadOnlyList<AgentTool> Tools => All;

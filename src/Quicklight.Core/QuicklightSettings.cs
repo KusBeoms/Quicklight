@@ -69,8 +69,11 @@ public sealed class QuicklightSettings
         ? !string.IsNullOrEmpty(OpenRouterKey) && !string.IsNullOrWhiteSpace(OpenRouterModel)
         : Ai.AiModel.IsAvailable);
 
-    /// <summary>The AI may operate other apps (clicks, typing) through agent-desktop once that is downloaded. Every action asks first.</summary>
+    /// <summary>The AI may operate other apps (clicks, typing) through agent-desktop once that is downloaded. Whether an action asks first is <see cref="QutraPermission"/>.</summary>
     public bool ComputerControl { get; set; }
+
+    /// <summary>What Qutra's tools may do without asking: "manual", "read", "auto" or "autonomous" (<see cref="Ai.Permission"/>).</summary>
+    public string QutraPermission { get; set; } = "read";
 
     /// <summary>Qutra searches the web (through the bundled browper).</summary>
     public bool WebSearch { get; set; } = true;

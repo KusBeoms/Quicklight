@@ -48,6 +48,8 @@ public sealed class AiHost : IConsent, IDisposable
         var everything = settings.FileSearch ? new Core.Everything.EverythingClient(TimeSpan.FromSeconds(15), failFast: false) : null;
         _toolEngine = new SearchEngine(settings, new UsageStore(null), everything: everything, fileTimeout: TimeSpan.FromSeconds(31), probeRemotePaths: false,
             rates: settings.CurrencyConversion ? SearchEngine.CreateRateStore() : null);
+        // Every tool asks through the gate: by the permission level it runs at once or comes to this host's card.
+        var gate = new PermissionGate(this, () => Permission.Parse(_settings.QutraPermission), Notice);
         var tools = new List<IAgentTools>
         {
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
@@ -55,14 +57,14 @@ public sealed class AiHost : IConsent, IDisposable
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),
             new WebSearchTools(() => settings.WebSearch, userTexts: UserTexts),
             new ScreenTools(() => Context),
-            new LauncherTools(ConfirmAsync),
-            new FileOrganizerTools(this),
+            new LauncherTools(gate.ConfirmAsync),
+            new FileOrganizerTools(gate),
             new DesktopTools(ClipboardAccess.Read, ClipboardAccess.Write),
         };
-        // Computer control is its own switch (settings); reading is automatic, every change asks first through this host.
+        // Computer control is its own switch (settings); its actions ask through the gate like every tool.
         _control = new KillSwitchTools(new AgentDesktopTools(), messageWindow, () => settings.ComputerControl, Cancel);
         tools.Add(_control);
-        Session = new AiSession(Store, tools, this, remote: () => settings.UsesOpenRouter
+        Session = new AiSession(Store, tools, gate, remote: () => settings.UsesOpenRouter
             ? new RemoteModel(Secret.Unprotect(settings.OpenRouterKey), settings.OpenRouterModel.Trim())
             : null);
         Session.StateChanged += s => _ui.BeginInvoke(() =>
@@ -212,9 +214,10 @@ public sealed class AiHost : IConsent, IDisposable
     TaskCompletionSource<bool>? _confirm;
     public string? PendingConfirmation { get; private set; }
 
-    /// <summary>Every action that changes something asks here, in the conversation the user is looking at.</summary>
-    public async Task<bool> ConfirmAsync(string summary, CancellationToken ct)
+    /// <summary>An action the permission level does not allow by itself asks here, in the conversation the user is looking at.</summary>
+    public async Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct)
     {
+        var summary = request.Sensitive ? request.Summary + "\n보안에 민감한 파일" : request.Summary;
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         await _ui.InvokeAsync(() =>
         {
@@ -235,6 +238,9 @@ public sealed class AiHost : IConsent, IDisposable
     }
 
     public void Answer(bool allow) => _confirm?.TrySetResult(allow);
+
+    /// <summary>An irreversible action the autonomous level ran without asking.</summary>
+    void Notice(string text) => Log.Info("ai auto-approved: " + text); // Task 5 shows it in the conversation
 
     bool HasVisibleView => (_answer?.Showing ?? false) || (_app?.IsVisible ?? false);
 

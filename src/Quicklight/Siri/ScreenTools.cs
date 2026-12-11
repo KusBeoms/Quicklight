@@ -23,7 +23,7 @@ public sealed class ScreenTools(Func<LauncherContext?> context) : IAgentTools
     [
         new AgentTool("get_context",
             "The user's context from the moment they opened Quicklight: the window that was in front (title and program), the files selected in File Explorer, and the text selected in that app. Use it when the user says 'this', 'this file', 'the selected text' or similar.",
-            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }, ReadOnly: true),
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }, ToolRisk.Read),
         new AgentTool("look_at_screen",
             "Captures the window the user was working in (or the whole screen) and returns the text recognized in it; when the AI model can see pictures, the picture is attached too. Use it when the user asks about what is on the screen, in this window, or about an error or page they are looking at.",
             new JsonObject
@@ -33,7 +33,7 @@ public sealed class ScreenTools(Func<LauncherContext?> context) : IAgentTools
                 {
                     ["target"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("window", "screen"), ["description"] = "'window' (default): the window the user was in. 'screen': the whole monitor it is on." },
                 },
-            }, ReadOnly: true),
+            }, ToolRisk.Read),
     ];
 
     public string Describe(string name, JsonObject args) => name == "look_at_screen" ? "화면 보기" : "선택한 항목 확인";

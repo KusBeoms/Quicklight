@@ -20,7 +20,7 @@ public sealed class McpToolSource(McpServer server) : IAgentTools
                 t["name"]!.GetValue<string>(),
                 t["description"]?.GetValue<string>() ?? "",
                 t["inputSchema"] as JsonObject is { } schema ? (JsonObject)schema.DeepClone() : new JsonObject { ["type"] = "object" },
-                t["annotations"]?["readOnlyHint"] is JsonValue v && v.TryGetValue<bool>(out var ro) && ro))
+                t["annotations"]?["readOnlyHint"] is JsonValue v && v.TryGetValue<bool>(out var ro) && ro ? ToolRisk.Read : ToolRisk.Write))
             .ToList();
     }
 

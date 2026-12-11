@@ -21,7 +21,7 @@ public class OpenRouterTests
 
     sealed class Look : IAgentTools
     {
-        public IReadOnlyList<AgentTool> Tools { get; } = [new("look", "읽기", new JsonObject { ["type"] = "object" }, true)];
+        public IReadOnlyList<AgentTool> Tools { get; } = [new("look", "읽기", new JsonObject { ["type"] = "object" }, ToolRisk.Read)];
         public Task<string> CallAsync(string name, JsonObject args, CancellationToken ct) => Task.FromResult("결과");
         public string Describe(string name, JsonObject args) => name;
     }

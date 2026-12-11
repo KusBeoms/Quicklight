@@ -9,10 +9,10 @@ namespace Quicklight.Core.Ai;
 /// <summary>
 /// Launcher features for the AI: timers/reminders (<see cref="TimerService"/>), quick controls (<see cref="QuickControls"/>)
 /// the PC's hardware specs and what is using it right now (<see cref="ProcessStatus"/>).
-/// The harmless ones run at once; cancel_timer is not ReadOnly (the session asks), turning Bluetooth/Wi-Fi off asks here
-/// (system_control is one tool, so the ReadOnly flag cannot tell its actions apart).
+/// The session asks the permission gate for each tool by its risk, except system_control: it is one tool, so it asks
+/// <paramref name="confirm"/> (the gate) itself after checking the arguments, turning Bluetooth/Wi-Fi off as Irreversible.
 /// </summary>
-public sealed class LauncherTools(Func<string, CancellationToken, Task<bool>>? confirm = null, Func<DateTime>? now = null,
+public sealed class LauncherTools(Func<ConsentRequest, CancellationToken, Task<bool>>? confirm = null, Func<DateTime>? now = null,
     Action<DateTime, string>? schedule = null, Func<IReadOnlyList<PendingTimer>>? pending = null, Action<string>? cancel = null, Action<string>? control = null) : IAgentTools
 {
     static readonly CultureInfo Korean = CultureInfo.GetCultureInfo("ko-KR");
@@ -24,20 +24,20 @@ public sealed class LauncherTools(Func<string, CancellationToken, Task<bool>>? c
 
     static readonly AgentTool[] All =
     [
-        new("system_info", "이 PC의 하드웨어 사양(CPU, 메모리, 그래픽, 저장 장치, 제조사/모델, Windows 버전)을 한 번에 읽습니다. 사양 질문에는 검색이나 화면 조작 대신 이 도구를 쓰세요.", Schema([]), true),
-        new("process_status", "지금 메모리와 CPU를 많이 쓰는 프로그램, 전체 메모리 사용량, 켜 둔 시간을 읽습니다. '컴퓨터가 왜 느려?' 같은 질문에 쓰세요.", Schema([]), true),
+        new("system_info", "이 PC의 하드웨어 사양(CPU, 메모리, 그래픽, 저장 장치, 제조사/모델, Windows 버전)을 한 번에 읽습니다. 사양 질문에는 검색이나 화면 조작 대신 이 도구를 쓰세요.", Schema([]), ToolRisk.Read),
+        new("process_status", "지금 메모리와 CPU를 많이 쓰는 프로그램, 전체 메모리 사용량, 켜 둔 시간을 읽습니다. '컴퓨터가 왜 느려?' 같은 질문에 쓰세요.", Schema([]), ToolRisk.Read),
         new("set_timer", "타이머를 시작합니다. 시간이 되면 알림이 옵니다. minutes 또는 seconds 중 하나를 주세요.",
-            Schema(new() { ["minutes"] = Prop("number", "분"), ["seconds"] = Prop("number", "초"), ["label"] = Prop("string", "알림에 보일 이름 (생략하면 '타이머')") }), true),
+            Schema(new() { ["minutes"] = Prop("number", "분"), ["seconds"] = Prop("number", "초"), ["label"] = Prop("string", "알림에 보일 이름 (생략하면 '타이머')") }), ToolRisk.Write),
         new("set_reminder", "지정한 시각이나 몇 분 뒤에 알림을 예약합니다. at(로컬 시각 ISO 8601) 또는 minutes_from_now 중 하나를 주세요.",
-            Schema(new() { ["at"] = Prop("string", "로컬 시각, 예: 2026-01-31T15:10"), ["minutes_from_now"] = Prop("number", "지금부터 몇 분 뒤"), ["message"] = Prop("string", "알림 내용") }, "message"), true),
-        new("list_timers", "예약된 타이머와 알림 목록(id, 시각, 내용)을 읽습니다.", Schema([]), true),
-        new("cancel_timer", "예약된 타이머/알림을 id로 취소합니다. id는 list_timers가 알려 줍니다.", Schema(new() { ["id"] = Prop("string", "타이머 id") }, "id"), false),
+            Schema(new() { ["at"] = Prop("string", "로컬 시각, 예: 2026-01-31T15:10"), ["minutes_from_now"] = Prop("number", "지금부터 몇 분 뒤"), ["message"] = Prop("string", "알림 내용") }, "message"), ToolRisk.Write),
+        new("list_timers", "예약된 타이머와 알림 목록(id, 시각, 내용)을 읽습니다.", Schema([]), ToolRisk.Read),
+        new("cancel_timer", "예약된 타이머/알림을 id로 취소합니다. id는 list_timers가 알려 줍니다.", Schema(new() { ["id"] = Prop("string", "타이머 id") }, "id"), ToolRisk.Irreversible),
         new("system_control", "볼륨, 음소거, 화면 밝기, 음악/영상의 재생·일시정지·다음·이전, 다크/라이트 모드, 블루투스, Wi-Fi를 조절합니다. 볼륨과 밝기의 설정/변경에는 value(설정 0~100, 변경 -100~100)가 필요합니다.",
             Schema(new()
             {
                 ["action"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(Actions.Select(a => (JsonNode)a).ToArray()), ["description"] = "수행할 동작" },
                 ["value"] = Prop("number", "*_set은 0~100, *_change는 -100~100"),
-            }, "action"), true),
+            }, "action"), ToolRisk.Write, AsksItself: true),
     ];
 
     public IReadOnlyList<AgentTool> Tools => All;
@@ -117,10 +117,13 @@ public sealed class LauncherTools(Func<string, CancellationToken, Task<bool>>? c
             case "wifi_on": c = ("wifi:on", "Wi-Fi를 켰습니다."); break;
             case "bluetooth_off" or "wifi_off":
                 var radio = action == "wifi_off" ? "Wi-Fi" : "블루투스";
-                if (confirm is null || !await confirm($"{radio} 끄기 — 연결이 끊어질 수 있습니다", ct)) return "사용자가 거절했습니다.";
                 c = (action == "wifi_off" ? "wifi:off" : "bt:off", $"{radio}를 껐습니다."); break;
             default: throw new ArgumentException("알 수 없는 action: " + action);
         }
+        var request = action is "bluetooth_off" or "wifi_off"
+            ? new ConsentRequest($"{(action == "wifi_off" ? "Wi-Fi" : "블루투스")} 끄기 — 연결이 끊어질 수 있습니다", ToolRisk.Irreversible)
+            : new ConsentRequest(Describe("system_control", args), ToolRisk.Write);
+        if (confirm is null || !await confirm(request, ct)) return "사용자가 거절했습니다.";
         (control ?? QuickControls.Run)(QuickControls.Prefix + c.Id);
         return c.Done;
     }
