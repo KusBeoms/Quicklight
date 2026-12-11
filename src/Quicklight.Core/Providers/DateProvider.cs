@@ -35,8 +35,12 @@ public sealed partial class DateProvider(Func<DateTime>? clock = null) : IResult
         ["utc"] = "UTC",
     };
 
-    [GeneratedRegex(@"^(?:today|오늘|now|지금)\s*([+-])\s*(\d+)\s*(d|days?|일|w|weeks?|주|m|months?|개월|달|y|years?|년)(?:\s*(?:후|뒤|전))?$", RegexOptions.IgnoreCase)]
+    // A lone "m" stays months; minutes need "min" or "분".
+    [GeneratedRegex(@"^(?:today|오늘|now|지금)\s*([+-])\s*(\d+)\s*(h|hrs?|hours?|시간|min|mins|minutes?|분|d|days?|일|w|weeks?|주|m|months?|개월|달|y|years?|년)(?:\s*(?:후|뒤|전))?$", RegexOptions.IgnoreCase)]
     private static partial Regex Offset();
+
+    [GeneratedRegex(@"^(now|지금|현재\s*(시각|시간))$", RegexOptions.IgnoreCase)]
+    private static partial Regex Now();
 
     [GeneratedRegex(@"^(?:d-?day|디데이)\s+(.+)$|^(.+?)\s*까지$", RegexOptions.IgnoreCase)]
     private static partial Regex DDay();
@@ -56,6 +60,12 @@ public sealed partial class DateProvider(Func<DateTime>? clock = null) : IResult
         {
             int n = int.Parse(o.Groups[2].Value) * (o.Groups[1].Value == "-" ? -1 : 1);
             var unit = o.Groups[3].Value.ToLowerInvariant();
+            TimeSpan? step = unit[0] is 'h' or '시' ? TimeSpan.FromHours(1) : unit.StartsWith("mi") || unit == "분" ? TimeSpan.FromMinutes(1) : null;
+            if (step is { } s)
+            {
+                var at = now + s * n;
+                return [Answer(at.ToString("tt h:mm", Korean), $"{LongDate(at.Date)} · 지금부터 {o.Groups[1].Value}{Math.Abs(n)}{o.Groups[3].Value}", at.ToString("HH:mm"))];
+            }
             var date = unit[0] switch
             {
                 'w' or '주' => today.AddDays(7 * n),
@@ -65,6 +75,9 @@ public sealed partial class DateProvider(Func<DateTime>? clock = null) : IResult
             };
             return [Answer(LongDate(date), $"오늘({LongDate(today)}) {o.Groups[1].Value}{Math.Abs(n)}{o.Groups[3].Value}", date.ToString("yyyy-MM-dd"))];
         }
+
+        if (Now().IsMatch(text))
+            return [Answer(now.ToString("tt h:mm", Korean), LongDate(today), now.ToString("HH:mm"))];
 
         if (DDay().Match(text) is { Success: true } d && ParseDate((d.Groups[1].Success ? d.Groups[1] : d.Groups[2]).Value, today) is { } target)
         {

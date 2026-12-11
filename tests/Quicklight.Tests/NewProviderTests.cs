@@ -88,6 +88,26 @@ public class DateTests
     [InlineData("시간")]
     [InlineData("아무개 시간")]
     public void Ignores_others(string q) => Assert.Empty(DateProvider.Evaluate(q, Now));
+
+    static readonly DateTime Afternoon = new(2026, 12, 11, 16, 38, 0);
+
+    [Theory]
+    [InlineData("now +11h", "03:38")]
+    [InlineData("지금 +11시간", "03:38")]
+    [InlineData("today +11 hours", "03:38")]
+    [InlineData("지금 +90분", "18:08")]
+    [InlineData("now -2hr", "14:38")]
+    [InlineData("now +30min", "17:08")]
+    public void Time_offset(string q, string copied) => Assert.Equal(copied, DateProvider.Evaluate(q, Afternoon)[0].Target);
+
+    [Fact] public void Time_offset_shows_next_day() =>
+        Assert.Contains("2026년 12월 12일", DateProvider.Evaluate("now +11h", Afternoon)[0].Subtitle);
+
+    [Theory] [InlineData("now")] [InlineData("지금")] [InlineData("현재 시각")]
+    public void Now_alone(string q) => Assert.Equal("16:38", DateProvider.Evaluate(q, Afternoon)[0].Target);
+
+    [Fact] public void Months_unit_unchanged() =>   // m 은 지금처럼 개월
+        Assert.Equal("2027-03-11", DateProvider.Evaluate("today +3m", Afternoon)[0].Target);
 }
 
 public class KeywordSearchTests
