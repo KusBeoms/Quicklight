@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -48,6 +49,7 @@ public sealed class PermissionSlider : ContentControl
     readonly TranslateTransform _move = new();
     bool _dragging;
     double _grab; // pointer x minus knob x at the press
+    int _pressed; // the step under the press (a click off the glass goes there, wherever it is let go)
 
     public PermissionSlider()
     {
@@ -121,8 +123,14 @@ public sealed class PermissionSlider : ContentControl
     {
         for (int i = 0; i < _labels.Length; i++)
             _labels[i].SetResourceReference(TextBlock.ForegroundProperty, i == Level ? "TextBrush" : "SubtleTextBrush");
-        AutomationProperties.SetName(this, "Qutra 권한: " + Names[Level]);
+        string old = AutomationProperties.GetName(this), name = "Qutra 권한: " + Names[Level];
+        AutomationProperties.SetName(this, name);
+        // A screen reader on the switch hears the new step.
+        UIElementAutomationPeer.FromElement(this)?.RaisePropertyChangedEvent(AutomationElementIdentifiers.NameProperty, old, name);
     }
+
+    // Control and ContentControl make no peer of their own: without one the switch is not in the UI Automation tree.
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
 
     /// <summary>Puts the knob on the current step: with a spring that goes a little past and comes back, or at once.</summary>
     void Settle(bool animate)
@@ -156,6 +164,7 @@ public sealed class PermissionSlider : ContentControl
         double x = e.GetPosition(this).X;
         _dragging = x >= KnobX && x <= KnobX + Step - 2 * Inset; // pressed on the glass: it follows the pointer
         _grab = x - KnobX;
+        _pressed = Math.Clamp((int)(x / Math.Max(1, Step)), 0, Last);
         CaptureMouse();
         e.Handled = true;
     }
@@ -175,8 +184,8 @@ public sealed class PermissionSlider : ContentControl
         bool dragged = _dragging;
         _dragging = false;
         ReleaseMouseCapture();
-        // Let go of the glass: the nearest step. A click elsewhere: the step under the pointer.
-        int to = dragged ? Nearest(KnobX - Inset, Step) : Math.Clamp((int)(e.GetPosition(this).X / Math.Max(1, Step)), 0, Last);
+        // Let go of the glass: the nearest step. A click elsewhere: the step pressed.
+        int to = dragged ? Nearest(KnobX - Inset, Step) : _pressed;
         if (to == Level) Settle(animate: true);
         else Level = to;
         e.Handled = true;
