@@ -174,7 +174,8 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
         var sb = new StringBuilder($"파일 {moves.Count}개 이동/이름 변경" + (dirs.Count > 0 ? $", 폴더 {dirs.Count}개 만들기" : "") + "\n");
         foreach (var l in dirs.Select(d => "새 폴더: " + d).Concat(moves.Select(Show)).Take(ShownLines)) sb.AppendLine(AgentDesktopTools.Clean(l, 200));
         if (moves.Count + dirs.Count > ShownLines) sb.AppendLine($"… 외 {moves.Count + dirs.Count - ShownLines}개");
-        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write), ct)) return "사용자가 거절했습니다";
+        bool sensitive = dirs.Any(SensitiveFiles.IsSensitive) || moves.Any(m => SensitiveFiles.IsSensitive(m.From) || SensitiveFiles.IsSensitive(m.To));
+        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write, sensitive), ct)) return "사용자가 거절했습니다";
 
         var made = new List<string>(); var done = new List<Move>(); string? failure = null;
         try
@@ -215,7 +216,8 @@ public sealed class FileOrganizerTools(IConsent consent, string? root = null, st
         var sb = new StringBuilder($"방금 정리를 되돌립니다: 파일 {plan.Count}개" + (skipped.Count > 0 ? $" (되돌릴 수 없는 {skipped.Count}개 제외)" : "") + "\n");
         foreach (var m in plan.Take(ShownLines)) sb.AppendLine(AgentDesktopTools.Clean(Show(m), 200));
         if (plan.Count > ShownLines) sb.AppendLine($"… 외 {plan.Count - ShownLines}개");
-        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write), ct)) return "사용자가 거절했습니다";
+        bool sensitive = plan.Any(m => SensitiveFiles.IsSensitive(m.From) || SensitiveFiles.IsSensitive(m.To));
+        if (!await consent.ConfirmAsync(new ConsentRequest(sb.ToString().TrimEnd(), ToolRisk.Write, sensitive), ct)) return "사용자가 거절했습니다";
 
         int back = 0;
         foreach (var m in plan)

@@ -48,6 +48,10 @@ public class SensitiveFilesTests
     [InlineData("type \"sub dir\\.env\"")]
     [InlineData("tool --key-file=certs\\a.p12")]
     [InlineData("more<.npmrc")]
+    [InlineData("python -c \"print(open('.env').read())\"")]
+    [InlineData("node -e \"require('fs').readFileSync('id_rsa')\"")]
+    [InlineData("type secrets.json")]
+    [InlineData("type prod.env")]
     public void Command_forms(string line) => Assert.NotNull(SensitiveFiles.InCommand(line, @"C:\proj"));
 
     [Theory]
@@ -66,6 +70,12 @@ public class SensitiveFilesTests
             File.WriteAllText(Path.Combine(dir, "b.py"), "print(os.environ.get('HOME'))\ntoken = 1\n");
             Assert.NotNull(SensitiveFiles.InCommand("python a.py", dir));
             Assert.Null(SensitiveFiles.InCommand("python b.py", dir));
+            // A member access is not a file name; a quoted string is.
+            File.WriteAllText(Path.Combine(dir, "server.js"), "const port = process.env.PORT || process.env;\nconst m = import.meta.env;\nconst s = config.secret;\n");
+            File.WriteAllText(Path.Combine(dir, "load.js"), "require('dotenv').config({ path: 'prod.env' });\n");
+            Assert.Null(SensitiveFiles.InCommand("node server.js", dir));
+            Assert.NotNull(SensitiveFiles.InCommand("node load.js", dir));
+            Assert.Null(SensitiveFiles.InCommand("node -e \"console.log(process.env)\"", dir));
         }
         finally { Directory.Delete(dir, true); }
     }

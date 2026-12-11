@@ -78,10 +78,19 @@ public static class ProcessRunner
         return kept.ToArray();
     }
 
-    /// <summary>UTF-8 when the bytes are valid UTF-8 (python, git, node), otherwise the console's OEM code page (cmd and its built-ins).</summary>
-    static string Decode(byte[] bytes)
+    /// <summary>
+    /// UTF-8 when the bytes are valid UTF-8 (python, git, node), otherwise the console's OEM code page (cmd and its built-ins).
+    /// A sequence cut in half at the end (the byte limit) is dropped, not taken as a sign of another encoding.
+    /// </summary>
+    internal static string Decode(byte[] bytes)
     {
-        try { return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes); }
+        try
+        {
+            var decoder = new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder();
+            var chars = new char[decoder.GetCharCount(bytes, 0, bytes.Length, flush: false)];
+            int n = decoder.GetChars(bytes, 0, bytes.Length, chars, 0, flush: false); // without flush an unfinished tail waits instead of throwing
+            return new string(chars, 0, n);
+        }
         catch (DecoderFallbackException) { return Oem.Value.GetString(bytes); }
     }
 

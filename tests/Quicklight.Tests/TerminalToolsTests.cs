@@ -81,6 +81,18 @@ public class TerminalToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_card_shows_the_whole_command()
+    {
+        var command = "echo " + new string('a', 300) + " & echo tail-part";
+        await Run(PermissionLevel.Read, command);
+        Assert.Contains("& echo tail-part", Assert.Single(_card.Asked).Summary);
+
+        var tooLong = await Run(PermissionLevel.Read, "echo " + new string('a', 4000));
+        Assert.Contains("너무 깁니다", tooLong);
+        Assert.Single(_card.Asked); // refused before asking
+    }
+
+    [Fact]
     public async Task A_declined_command_does_not_run()
     {
         var tools = new TerminalTools(new Card(false), () => _dir, () => PermissionLevel.Read);
@@ -104,6 +116,14 @@ public class TerminalToolsTests : IDisposable
         var r = await ProcessRunner.ShellAsync("ping -n 30 127.0.0.1", _dir, TimeSpan.FromSeconds(1), default);
         Assert.True(r.TimedOut);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString()); // ping (a child of cmd) died too: its pipe closed
+    }
+
+    [Fact]
+    public void A_utf8_sequence_cut_at_the_limit_is_still_utf8()
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes("한글 출력");
+        Assert.Equal("한글 출", ProcessRunner.Decode(bytes[..^2])); // "력" cut after its first byte
+        Assert.Equal("한글 출력", ProcessRunner.Decode(bytes));
     }
 
     [Fact]

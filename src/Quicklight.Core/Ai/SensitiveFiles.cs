@@ -54,7 +54,7 @@ public static partial class SensitiveFiles
     /// <summary>명령줄의 낱말(따옴표, = 뒤 값 포함)과, 명령이 실행하는 스크립트 파일(baseDir 안의 .py .js .ps1 .bat .cmd .sh)의 글을 검사.</summary>
     public static string? InCommand(string commandLine, string baseDir)
     {
-        var words = Words(Environment.ExpandEnvironmentVariables(commandLine)).ToList();
+        var words = Words(Environment.ExpandEnvironmentVariables(commandLine), code: false).ToList();
         if (InWords(words, baseDir) is { } hit) return hit;
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDir)) + Path.DirectorySeparatorChar;
         foreach (var w in words)
@@ -65,7 +65,7 @@ public static partial class SensitiveFiles
             {
                 var info = new FileInfo(script);
                 if (!info.Exists || info.Length > MaxScriptBytes) continue;
-                if (InWords(Words(File.ReadAllText(script)), baseDir) is { } inScript) return $"{inScript} ({Path.GetFileName(script)} 안)";
+                if (InWords(Words(File.ReadAllText(script), code: true), baseDir) is { } inScript) return $"{inScript} ({Path.GetFileName(script)} 안)";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
@@ -75,21 +75,47 @@ public static partial class SensitiveFiles
     static string? InWords(IEnumerable<string> words, string baseDir) =>
         words.SelectMany(w => w.Contains('=') ? [w, w[(w.IndexOf('=') + 1)..]] : new[] { w }).Select(w => Check(w, baseDir)).FirstOrDefault(p => p is not null);
 
-    /// <summary>Quoted strings and runs between spaces and the shell's operators, without the quotes.</summary>
-    static IEnumerable<string> Words(string text) => Word().Matches(text).Select(m => m.Value.Trim('"', '\'')).Where(w => w.Length > 0);
+    /// <summary>
+    /// Quoted strings (without the quotes) and runs between spaces and the shell's operators. The inside of a quoted string
+    /// is split again as code (<c>python -c "open('.env')"</c>). In code an unquoted word ending in a member access
+    /// <c>.env</c> (<c>process.env</c>, <c>import.meta.env</c>) is not a file name; a quoted one (<c>'prod.env'</c>) is.
+    /// </summary>
+    static IEnumerable<string> Words(string text, bool code)
+    {
+        foreach (Match m in Word().Matches(text))
+        {
+            var v = m.Value;
+            bool quoted = v[0] is '"' or '\'';
+            var inner = quoted ? v[1..^1] : v;
+            if (inner.Length == 0) continue;
+            if (quoted || !code || !MemberEnv().IsMatch(inner)) yield return inner;
+            if (quoted) foreach (var w in Words(inner, code: true)) yield return w;
+        }
+    }
+
+    [GeneratedRegex(@"[\w$\]]\.env$", RegexOptions.IgnoreCase)]
+    private static partial Regex MemberEnv();
 
     [GeneratedRegex("""
         "[^"\r\n]*"|'[^'\r\n]*'|[^\s&|<>()"',;`]+
         """)]
     private static partial Regex Word();
 
-    /// <summary>The full path of <paramref name="s"/> when it looks like a path and is sensitive, else null.</summary>
-    static string? Check(string s, string? baseDir) => Resolve(s, baseDir) is { } full && IsSensitive(full) ? full : null;
-
     /// <summary>
-    /// A string as a full path: absolute ones always, relative ones only against <paramref name="baseDir"/> and only when
-    /// they look like a path (a separator or a dot) or name something there; a bare word like "token" in prose is not one.
+    /// The full path of <paramref name="s"/> when it is sensitive, else null. A relative bare word (no separator, no dot,
+    /// nothing by that name there) counts only by an exact name from the table (<c>id_rsa</c>, <c>credentials</c>): "token"
+    /// or "secret" in prose or code is not a file.
     /// </summary>
+    static string? Check(string s, string? baseDir)
+    {
+        if (Resolve(s, baseDir) is not { } full || !IsSensitive(full)) return null;
+        s = s.Trim();
+        if (Path.IsPathFullyQualified(s) || s.StartsWith('~') || s.IndexOfAny(['\\', '/', '.']) >= 0 || Path.Exists(full)) return full;
+        var lower = s.ToLowerInvariant();
+        return Names.Contains(lower) || lower.EndsWith("_rsa") ? full : null;
+    }
+
+    /// <summary>A string as a full path: absolute ones always, relative ones only against <paramref name="baseDir"/>.</summary>
     static string? Resolve(string s, string? baseDir)
     {
         s = s.Trim();
@@ -99,8 +125,7 @@ public static partial class SensitiveFiles
         {
             if (Path.IsPathFullyQualified(s)) return Path.GetFullPath(s);
             if (baseDir is null) return null;
-            var full = Path.GetFullPath(s, baseDir);
-            return s.IndexOfAny(['\\', '/', '.']) >= 0 || Path.Exists(full) ? full : null;
+            return Path.GetFullPath(s, baseDir);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
     }

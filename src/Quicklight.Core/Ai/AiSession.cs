@@ -202,12 +202,13 @@ public sealed partial class AiSession : IDisposable
         bool searching = false;
         try
         {
-            // Every tool goes through the consent (the permission gate decides by level); one that asks inside is not asked twice,
-            // unless it touches a sensitive file: that is asked here, at every level. Without a consent handler only reading
-            // tools on files that are not sensitive run. No working folder yet: only absolute paths in the arguments count.
-            var sensitive = SensitiveFiles.InArgs(args, null);
-            if (!found.Tool.AsksItself || sensitive is not null)
+            // Every tool goes through the consent (the permission gate decides by level), a request on a sensitive file at every
+            // level. One that asks inside owns its consent, the sensitive check included, so it is not asked twice. Without a
+            // consent handler only reading tools on files that are not sensitive run. No working folder yet: only absolute
+            // paths in the arguments count.
+            if (!found.Tool.AsksItself)
             {
+                var sensitive = SensitiveFiles.InArgs(args, null);
                 var summary = found.Source.Describe(name, args) + (sensitive is null ? "" : "\n" + sensitive);
                 bool allowed = _consent is null ? found.Tool.ReadOnly && sensitive is null
                     : await _consent.ConfirmAsync(new ConsentRequest(summary, found.Tool.Risk, sensitive is not null), ct);

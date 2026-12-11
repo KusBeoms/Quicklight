@@ -12,10 +12,11 @@ namespace Quicklight.Core.Ai;
 public sealed class TerminalTools(IConsent consent, Func<string> workDir, Func<PermissionLevel> level) : IAgentTools
 {
     static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+    const int MaxCommand = 4000; // the consent card shows the whole command: one longer is refused, never shown cut
 
     static readonly AgentTool[] All =
     [
-        new("run_command", "Windows 명령 프롬프트(cmd.exe)에서 명령 한 줄을 실행하고 출력을 돌려받습니다. 60초가 지나면 중단됩니다. 입력을 기다리는 명령은 쓰지 마세요.",
+        new("run_command", "Windows 명령 프롬프트(cmd.exe)에서 명령 한 줄을 실행하고 출력을 돌려받습니다. 60초가 지나면 중단됩니다. 입력을 기다리는 명령은 쓰지 마세요.\n명령이 끝나면 그 명령이 띄운 백그라운드 프로그램(start …)도 함께 종료됩니다.",
             new JsonObject
             {
                 ["type"] = "object",
@@ -28,12 +29,13 @@ public sealed class TerminalTools(IConsent consent, Func<string> workDir, Func<P
 
     public int Priority => 80;
 
-    public string Describe(string name, JsonObject args) => "명령 실행: " + AgentDesktopTools.Clean(Command(args) ?? "", 200);
+    public string Describe(string name, JsonObject args) => "명령 실행: " + AgentDesktopTools.Clean(Command(args) ?? "", MaxCommand);
 
     public async Task<string> CallAsync(string name, JsonObject args, CancellationToken ct)
     {
         if (name != "run_command") return "알 수 없는 도구: " + name;
         if (Command(args) is not { } command) return "인자 오류: command가 필요합니다.";
+        if (command.Length > MaxCommand) return $"인자 오류: 명령이 너무 깁니다 ({command.Length}자, 최대 {MaxCommand}자). 나눠서 실행하세요.";
         var dir = workDir();
         var hit = SensitiveFiles.InCommand(command, dir);
         if (hit is not null && level() == PermissionLevel.Autonomous)

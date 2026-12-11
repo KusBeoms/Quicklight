@@ -13,7 +13,18 @@ public class FileOrganizerTests : IDisposable
     sealed class Consent : IConsent
     {
         public List<string> Asked = [];
-        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); return Task.FromResult(true); }
+        public List<bool> Sensitive = [];
+        public Task<bool> ConfirmAsync(ConsentRequest request, CancellationToken ct) { Asked.Add(request.Summary); Sensitive.Add(request.Sensitive); return Task.FromResult(true); }
+    }
+
+    [Fact]
+    public async Task Moving_a_sensitive_file_is_asked_as_sensitive_and_so_is_its_undo()
+    {
+        var key = F(@".ssh\id_rsa"); var plain = F(@"Downloads\a.txt");
+        await _tools.CallAsync("organize", Ops(("move", key, Path.Combine(_root, "Downloads"))), default);
+        await _tools.CallAsync("undo_last_organize", [], default);
+        await _tools.CallAsync("organize", Ops(("rename", plain, "b.txt")), default);
+        Assert.Equal([true, true, false], _consent.Sensitive);
     }
 
     public FileOrganizerTests()

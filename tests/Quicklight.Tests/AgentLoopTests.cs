@@ -203,7 +203,7 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public async Task AsksItself_tool_on_a_sensitive_file_is_asked_by_the_session()
+    public async Task AsksItself_tool_owns_its_consent_even_on_a_sensitive_file()
     {
         var tools = new FakeTools(new AgentTool("organize", "정리", (JsonObject)NoArgs.DeepClone(), ToolRisk.Write, AsksItself: true));
         var consent = new FakeConsent(false);
@@ -211,8 +211,8 @@ public class AgentLoopTests
 
         await session.AskAsync(store.Create(), "정리해", null, default);
 
-        Assert.True(Assert.Single(consent.Requests).Sensitive);
-        Assert.Empty(tools.Calls);
+        Assert.Empty(consent.Requests); // the tool checks and asks itself (FileOrganizerTools, TerminalTools): no double prompt
+        Assert.Single(tools.Calls);
     }
 
     [Fact]
