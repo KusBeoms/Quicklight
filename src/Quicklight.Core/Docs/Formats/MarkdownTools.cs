@@ -192,9 +192,6 @@ public sealed partial class MarkdownTools : IFormatTools
     [GeneratedRegex(@"`+[^`]*`+")]
     private static partial Regex CodeSpan();
 
-    [GeneratedRegex(@"^(?:[A-Za-z][A-Za-z0-9+.\-]*:|//|/|#)")]
-    private static partial Regex NotRelative();
-
     static string Check(JsonObject args, EditWorkspace? ws)
     {
         var at = Locate(ws, Str(args, "path"));
@@ -215,12 +212,7 @@ public sealed partial class MarkdownTools : IFormatTools
                 .Concat(LinkDefinition().Matches(line).Select(m => (Target: m.Groups[1].Value, Image: false)));
             foreach (var (raw, image) in links)
             {
-                var target = raw.Trim('<', '>').Trim();
-                if (target.Length == 0 || NotRelative().IsMatch(target)) continue;
-                int cut = target.IndexOfAny(['#', '?']);
-                if (cut >= 0) target = target[..cut];
-                try { target = Uri.UnescapeDataString(target); } catch (UriFormatException) { }
-                if (target.Length == 0) continue;
+                if (RelativeTarget(raw.Trim('<', '>').Trim()) is not { } target) continue;
                 var state = FormatKit.CheckLink(ws, at.Logical, target);
                 if (state == FormatKit.LinkState.Unchecked) { notChecked.Add(i + 1); continue; }
                 if (state == FormatKit.LinkState.Exists) continue;

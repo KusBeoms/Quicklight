@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Quicklight.Core.Ai;
 
 namespace Quicklight.Core.Docs.Formats;
@@ -7,7 +8,7 @@ namespace Quicklight.Core.Docs.Formats;
 public sealed record Located(string Physical, string Logical);
 
 /// <summary>What every format's tools share: schema and argument helpers, and the path rules.</summary>
-public static class FormatKit
+public static partial class FormatKit
 {
     public const string NoWorkspace = "문서 수정 모드가 아닙니다. 먼저 start_edit_mode 로 폴더를 정하세요.";
 
@@ -121,6 +122,19 @@ public static class FormatKit
             try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             throw;
         }
+    }
+
+    [GeneratedRegex(@"^(?:[A-Za-z][A-Za-z0-9+.\-]*:|//|/|#)")]
+    private static partial Regex NotRelative();
+
+    /// <summary>The file a link as written in a document points at, for <see cref="CheckLink"/>: without #… and ?…, %xx decoded. Null when it is not a relative link.</summary>
+    public static string? RelativeTarget(string target)
+    {
+        if (target.Length == 0 || NotRelative().IsMatch(target)) return null;
+        int cut = target.IndexOfAny(['#', '?']);
+        if (cut >= 0) target = target[..cut];
+        try { target = Uri.UnescapeDataString(target); } catch (UriFormatException) { }
+        return target.Length == 0 ? null : target;
     }
 
     /// <summary>Whether a link target could be checked, and if so whether it exists.</summary>

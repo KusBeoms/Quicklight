@@ -69,6 +69,9 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     /// <summary>검사만 (실행 안 함). See <see cref="CheckStartsProgram"/> for what <paramref name="fullPath"/> is; <paramref name="ws"/> is set when it starts a program.</summary>
     protected virtual Task<string> CheckAsync(string fullPath, EditWorkspace? ws, CancellationToken ct) => Task.FromResult("이 형식은 검사할 수 없습니다.");
 
+    /// <summary>The check that starts no program; override this one instead of <see cref="CheckAsync"/> when the file's own place matters (relative links).</summary>
+    protected virtual Task<string> CheckFileAsync(Located at, EditWorkspace? ws, CancellationToken ct) => CheckAsync(at.Physical, ws, ct);
+
     /// <summary>Runs <paramref name="rel"/> (relative to the run copy, which is up to date and holds it) with the model's <paramref name="args"/> (split them with <see cref="SplitArgs"/>).</summary>
     protected virtual Task<string> RunAsync(string rel, string? args, EditWorkspace ws, CancellationToken ct) => Task.FromResult("이 형식은 실행할 수 없습니다.");
 
@@ -118,7 +121,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     async Task<string> Check(JsonObject args, EditWorkspace? ws, CancellationToken ct)
     {
         var path = Str(args, "path");
-        if (!CheckStartsProgram) return await CheckAsync(Locate(ws, path).Physical, ws, ct);
+        if (!CheckStartsProgram) return await CheckFileAsync(Locate(ws, path), ws, ct);
         var rel = InRunCopy(ws, path);
         var run = RunCopy.Materialize(ws!, out var notApplied);
         if (Stale(rel, notApplied) is { } refused) return refused;

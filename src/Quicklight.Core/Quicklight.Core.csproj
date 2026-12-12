@@ -16,6 +16,9 @@
     <EmbeddedResource Include="$(BrowperDir)\THIRD_PARTY_NOTICES.md" LogicalName="Quicklight.browper.THIRD_PARTY_NOTICES.md" Condition="Exists('$(BrowperDir)\THIRD_PARTY_NOTICES.md')" />
   </ItemGroup>
   <ItemGroup>
+    <!-- AngleSharp, AngleSharp.Css (MIT): parse HTML and CSS for the html_ and css_ tools. No resource loader is configured. -->
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <PackageReference Include="AngleSharp.Css" Version="1.6.0" />
     <!-- DiffPlex (Apache-2.0): line diffs for the edit sandbox. -->
     <PackageReference Include="DiffPlex" Version="1.9.0" />
     <!-- Open XML SDK (MIT): reads and edits docx, xlsx and pptx. -->

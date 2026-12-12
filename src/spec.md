@@ -210,7 +210,7 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 `Docs/Formats/Code/` 의 `CodeTools`(추상, `IFormatTools`)가 코드 형식의 틀입니다. 새 언어는 이것을 물려받아 `Prefix`, `Formats` 와 필요한 것만 덮어쓰고 `AiHost` 목록에 넣습니다. 코드 파일에는 `_new` 도구가 없어 새 파일은 `ws_create` 로 만들고, `open_document` 가 없는 코드 파일 이름을 받으면 그대로 `파일이 없습니다` 입니다.
 
 - **도구 순서**: `{p}_read`, `{p}_replace_lines`, `{p}_insert`, `{p}_find_replace` (안에 둔 `TxtTools` 를 이름만 바꿔 그대로 부름: 설명·동작·결과 글이 txt_* 와 같음), `MoreTools`(형식 고유), `{p}_check`, `{p}_run`(`HasRun` 일 때). 목록은 처음 만들 때 한 번 만들어 둡니다.
-- **덮어쓰는 곳**: `CheckStartsProgram`(true: 프로그램을 띄우는 검사, false: `CheckAsync` 가 파일을 직접 읽음 → Read, 수정 모드 밖에서도 됨), `HasRun`, `CheckDescription`/`RunDescription`(모델용 영어), `MoreTools`/`CallMore`/`DescribeMore`, `CheckAsync(fullPath, ws?, ct)`(프로그램을 띄우면 실행 사본 안 경로, 아니면 수정 모드가 보는 파일), `RunAsync(rel, args, ws, ct)`(실행 사본은 이미 최신). 프로그램은 반드시 `ExecuteAsync(program, args, ws, runsCode, ct)` 로 띄웁니다. 도우미: `SplitArgs`(모델 인자 글 → 인자 목록), `Local(ws, fullPath)`(실행 사본 기준 `.\` 상대 경로, 옵션으로 읽히지 않게), `Find`(프로그램 찾기).
+- **덮어쓰는 곳**: `CheckStartsProgram`(true: 프로그램을 띄우는 검사, false: `CheckAsync` 가 파일을 직접 읽음 → Read, 수정 모드 밖에서도 됨), `HasRun`, `CheckDescription`/`RunDescription`(모델용 영어), `MoreTools`/`CallMore`/`DescribeMore`, `CheckAsync(fullPath, ws?, ct)`(프로그램을 띄우면 실행 사본 안 경로, 아니면 수정 모드가 보는 파일. 원래 자리가 필요하면 대신 `CheckFileAsync(Located, ws?, ct)`), `RunAsync(rel, args, ws, ct)`(실행 사본은 이미 최신). 프로그램은 반드시 `ExecuteAsync(program, args, ws, runsCode, ct)` 로 띄웁니다. 도우미: `SplitArgs`(모델 인자 글 → 인자 목록), `Local(ws, fullPath)`(실행 사본 기준 `.\` 상대 경로, 옵션으로 읽히지 않게), `Find`(프로그램 찾기).
 - **생성자**: `(IConsent? consent, Func<PermissionLevel>? level, Func<string, string?>? find)`. `AiHost` 는 `WorkspaceTools` 와 같은 `PermissionGate` 와 권한 단계를 넘깁니다. consent 가 없으면 프로그램을 띄우지 않고(`사용자가 거절했습니다`), `find` 는 기본 `Toolchain.Find`(시험이 가짜로 바꿈).
 - **검사·실행 흐름** (run_command 와 같은 규칙): 수정 모드가 아니면 `start_edit_mode` 안내. 경로는 `ws.Resolve` 와 `FormatKit.Locate`(지운 파일은 없음)를 거치고, 실행이면 인자를 먼저 나눠 보고(틀리면 사본도 안 만듦), `RunCopy.Materialize` 로 실행 사본을 맞춘 뒤 형식의 `CheckAsync`/`RunAsync` 가 `ExecuteAsync` 를 부릅니다. `ExecuteAsync` 는 (1) 조각마다 제어 문자 거절, `.cmd`/`.bat`(npx.cmd) 이면 `" % ! ^ & | < >` 도 거절, (2) 명령 줄을 만들어 4000자 넘으면 거절, (3) `SensitiveFiles.InCommand(명령 줄, 실행 사본)`(명령이 실행하는 스크립트 안까지)에 걸리면 자율 단계에서는 게이트에 묻지 않고 거절하며 이유를 알리고, 다른 단계에서는 민감으로 물음, (4) 카드에 명령 전체와 작업 폴더(실행 사본), 실행이면 "코드를 실행합니다. 실행한 프로그램은 컴퓨터의 다른 파일에도 접근할 수 있습니다." 를 보이고, (5) `ProcessRunner` 로 실행: `.exe` 는 셸 없이 인자 목록으로, `.cmd`/`.bat` 는 `cmd.exe /d /s /c "\"프로그램\" \"인자\" …"`(조각마다 따옴표). 시간 제한 검사 60초·실행 120초, 출력 2만 자, 끝나면 프로세스 트리 종료(잡 개체). 결과는 `종료 코드 N` 또는 `N초가 지나 중단했습니다` 와 출력. 위험도는 검사 Write, 실행 Irreversible(run_command 와 같음), 둘 다 `AsksItself`. 환경 변수는 물려받기만 하고 더하지 않습니다. 내려받거나 설치하는 명령은 쓰지 않고(`npx --no-install`), 편집할 때 저절로 돌지 않습니다.
 - **모델 인자** (`SplitArgs`): 공백으로 나누고 `"…"` 는 한 인자. 제어 문자(줄바꿈)와 `& | < > ^ % !` 는 거절(셸을 거치지 않는 `.exe` 도 같은 규칙), 닫히지 않은 따옴표 거절, 2000자까지.
@@ -235,6 +235,28 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 
   - **JSON** (`JsonTools`): `System.Text.Json` 만 씁니다. `Utf8JsonReader`(주석·끝 쉼표 불허)로 먼저 훑어 첫 오류나 같은 객체 안 중복 키를 `줄 L, 열 C` 로 알립니다(`JsonException.LineNumber`/`BytePositionInLine` 을 1부터, 열은 바이트가 아니라 글자 수라 한글도 한 칸). 문제가 있으면 쓰지 않습니다. JSON Pointer 는 RFC 6901(`""` 문서 전체, `~1`→`/`, `~0`→`~`, 배열 번호는 앞 0 없는 숫자). `json_set` 은 있으면 바꾸고, 객체에 없는 키는 끝에 더하고, 배열은 번호 = 길이나 `-` 이면 끝에 더합니다. 쓸 때는 `JsonNode` 를 직접 찍습니다: 들여쓰기는 파일의 첫 들여쓴 줄(탭 또는 공백 n칸, 들여쓴 줄이 없으면 여러 줄이면 2칸·한 줄이면 한 줄), `": "`, 키 순서 유지, 숫자는 읽은 글자 그대로(`12345678901234567890`, `1.0`, `1e400` 이 double 을 거치지 않음), 문자열은 한글을 그대로 두고 필요한 것만 이스케이프(원래 `é` 처럼 쓴 이스케이프는 글자로 바뀜). 줄 끝·BOM·인코딩·마지막 줄바꿈은 `TextFile`/`FormatKit.EditText` 가 지킵니다. 문서 전체를 다시 찍으므로 들여쓰기 규칙과 다른 띄어쓰기는 고르게 바뀝니다.
   - **JavaScript / TypeScript** (`JavaScriptTools`, 그것을 물려받는 `TypeScriptTools`): node 가 없으면 `Node.js 가 설치되어 있지 않습니다…`(npx 가 없을 때도). ts 는 `npx --no-install` 이 찾을 자리(실행 사본의 `node_modules\.bin\tsc.cmd`·`tsx.cmd`, 그다음 PATH)에 없으면 설치 방법을 안내하고 띄우지 않습니다. `.js` 는 TS 프로젝트 안에서도 js_* 입니다.
+
+### HTML, CSS
+
+`Docs/Formats/HtmlTools.cs`, `CssTools.cs` 는 `CodeTools` 를 물려받습니다(`html_`·`css_` 줄 도구 + 고유 도구 + `{p}_check`. `run` 없음, 검사는 프로세스 안이라 Read 이고 묻지 않음). 패키지: AngleSharp 1.11.1, AngleSharp.Css 1.6.0 (둘 다 MIT).
+
+| 도구 | 인자 | 위험도 |
+|---|---|---|
+| html_query | path, selector | Read (앞 20개, 번호·줄·원문. 끝이 확실하지 않으면 AngleSharp 의 outerHTML) |
+| html_set | path, selector, mode(replace, inner, append, prepend, remove), html?, index? | Write |
+| html_set_attr | path, selector, name, value?, index? | Write (value 가 없으면 속성 삭제) |
+| html_check | path | Read |
+| css_rules | path, selector? | Read (줄 번호, `@media` 조건 경로) |
+| css_set | path, selector, property, value?, index?, media? | Write |
+| css_check | path | Read |
+
+- **불러오지 않음**: `HtmlTools.Context`·`CssTools.Context` 는 로더·요청기·스크립트 서비스가 없는 `BrowsingContext` 입니다(시험이 확인). `<link>`, `<img src=\\host\…>`, `<script src>`, `@import` 는 읽거나 접속하지 않고 스크립트는 실행하지 않습니다. `html_check` 의 파일 존재 확인만 `md_check` 와 같은 `FormatKit.RelativeTarget`·`CheckLink` 를 씁니다(`<base href>` 가 있으면 확인하지 않음).
+- **HTML 자리 찾기**: AngleSharp 는 시작 태그의 자리(`SourceReference.Position.Index`)만 줍니다. `HtmlSource` 가 원문의 태그·주석·원시 글 요소(script, style, textarea, title …)를 훑어 태그와 속성의 자리를 알고, 자리와 이름이 같은 시작 태그에만 요소를 잇습니다(바깥 `svg`·`math` 는 AngleSharp 가 자리를 안 줘 순서로 짝지음). 요소의 끝은 (1) 빈 요소, foreign 의 `/>` 는 시작 태그, (2) 짝이 되는 끝 태그, (3) 끝 태그를 생략했으면 요소 밖 요소의 시작 태그·바깥 요소의 끝 태그·파일 끝(그 앞 공백은 제외)입니다. 템플릿 안 요소도 선택자에 걸립니다(문서의 요소들 뒤 번호).
+- **쓰기**: 요소(또는 속성) 구간만 원문에 끼우고 문서를 다시 직렬화하지 않습니다. `html` 은 준 그대로 넣습니다(`<script>` 도 허용. 사용자의 파일이라 `on*`, `javascript:` 도 막지 않음). 속성 값은 `&` 와 그 따옴표를 이스케이프하고 원래 따옴표 모양을 지킵니다. 마지막으로 새 원문을 다시 파싱해, 원래 문서에 같은 변경을 DOM 으로 한 것과 요소·속성·글·주석이 같지 않으면(공백 차이는 무시) 쓰지 않습니다. 그래서 끝을 잘못 잡았거나, 파서가 옮길 자리(`<p>` 안 `<div>`, 표 안 글)거나, 태그가 어긋난 원문이면 거절됩니다.
+- **거절**: 원문에 시작 태그가 없는 요소(파서가 만든 `html`·`head`·`body`·`tbody`, 되살린 서식 요소), 끝이 확실하지 않은 요소(어긋난 `</b>` 류가 안에 있음), 최상위 `<html>` 의 replace·remove, 빈 요소의 inner·append·prepend, 짝이 안 맞는 조각(`</div>` 만 있음, 닫지 않은 태그·따옴표·주석. 생략 가능한 끝 태그는 허용), 그 자리에서 파서가 버리는 태그(`div` 안 `<td>`), 원시 글 요소 안 `</script` 류. 일치가 둘 이상이면 개수를 알리고 `index`(0부터)를 요구합니다. 거절하면 사본도 되돌림 단계도 없습니다.
+- **CSS**: AngleSharp.Css 는 위치를 주지 않고 값을 고쳐 쓰므로, `CssSource` 가 주석·문자열·`url()`·괄호·중첩 규칙을 건너며 규칙과 선언의 자리를 직접 찾습니다(32단계보다 깊은 블록은 통째로 건너뜀). 선택자는 주석과 공백(`, > + ~` 와 괄호 둘레)을 고른 뒤 그대로 비교합니다. `css_set` 은 일치가 하나면 그 규칙, 둘 이상이면(다른 `@media` 포함) 목록을 보이고 `index` 나 `media`(그 조건 사슬과 정확히 같은 규칙만)를 요구합니다. 일치가 없으면 파일 끝(조건 밖)에 새 규칙을 만듭니다(`media`·`index` 를 줬거나 `@` 규칙이면 거절). 같은 속성이 여럿이면 적용되는 것(마지막 `!important`, 없으면 마지막)의 값을 바꾸고, 지울 때는 모두 지웁니다. `value` 는 값 전체(`!important` 포함)입니다. 쓴 뒤 다시 읽어 목표 선언 말고 달라진 것이 있거나 구조 문제가 늘면 쓰지 않습니다.
+- **검사**: `html_check` 는 AngleSharp 파서 오류(줄·열), 중복 id, `alt` 없는 img, 없는 상대 `src`·`href`(50개까지). `css_check` 는 `CssSource` 의 구조 문제(닫히지 않음, 짝 없는 `}`, `:` 없는 선언, 모르는 `@규칙`), AngleSharp.Css 파서 오류(줄·열), 빈 규칙.
+- **한도**: 8MB(`TextFile`), 태그 5만 개, 선택자 300자. 겹침 깊이는 AngleSharp 가 511 에서 더 겹치지 않아 따로 두지 않습니다.
 
 ## 빌드
 
