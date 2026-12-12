@@ -35,7 +35,7 @@ public sealed class ConvertToolsTests : IDisposable
     {
         _f.Write("a.md", "# x");
         _f.Start();
-        Assert.Contains("winget install JohnMacFarlane.Pandoc", await Call("a.md", "a.docx"));
+        Assert.Contains("Qutra 확장", await Call("a.md", "a.docx"));
     }
 
     [Fact]

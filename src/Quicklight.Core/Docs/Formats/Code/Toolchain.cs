@@ -15,6 +15,7 @@ public static class Toolchain
     {
         if (exe == "VsDevCmd") return VsDevCmd();
         if (exe.Length == 0 || exe.IndexOfAny(['\\', '/', ':']) >= 0) return null;
+        if (Quicklight.Core.Ai.ConverterPackage.Find(exe) is { } downloaded) return downloaded; // the converters downloaded from settings come first
         var exts = Path.HasExtension(exe) ? [""]
             : (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries);
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)

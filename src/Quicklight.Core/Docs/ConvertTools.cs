@@ -8,8 +8,8 @@ using Windows.Storage.Streams;
 namespace Quicklight.Core.Docs;
 
 /// <summary>
-/// File format conversion with open-source programs already on the PC (FFmpeg, ImageMagick, Pandoc, LibreOffice); Quicklight
-/// downloads none of them. Plain picture formats also work without any, through Windows' own codecs. The program only ever
+/// File format conversion with open-source programs (FFmpeg, ImageMagick, Pandoc, LibreOffice), downloaded from settings
+/// (<see cref="ConverterPackage"/>) or already on the PC. Plain picture formats also work without any, through Windows' own codecs. The program only ever
 /// sees a copy named in.&lt;ext&gt; in a fresh folder of the sandbox, and the result becomes a new file of the edit-mode folder.
 /// </summary>
 public sealed class ConvertTools(EditSessions sessions, Func<string, string?>? find = null) : IAgentTools
@@ -25,7 +25,7 @@ public sealed class ConvertTools(EditSessions sessions, Func<string, string?>? f
 
     static readonly AgentTool Convert = new("convert_file",
         "Converts a file to another format, chosen by the output file's extension: pictures (png jpg gif bmp webp tif heic ico, and picture to pdf), video and audio (mp4 mov mkv webm avi mp3 m4a wav flac ogg aac), documents (md html docx odt epub rst txt), office files and documents to pdf. " +
-        "Uses FFmpeg, ImageMagick, Pandoc or LibreOffice if installed. Writes a new file in the edit-mode folder (start_edit_mode first) and never overwrites.",
+        "Uses FFmpeg, ImageMagick, Pandoc or LibreOffice (the user downloads them in settings). Writes a new file in the edit-mode folder (start_edit_mode first) and never overwrites.",
         FormatKit.Schema(new()
         {
             ["path"] = FormatKit.Prop("string", "File to convert (relative to the edit-mode folder, or absolute)"),
@@ -95,21 +95,21 @@ public sealed class ConvertTools(EditSessions sessions, Func<string, string?>? f
                 "png" => BitmapEncoder.PngEncoderId, "jpg" or "jpeg" => BitmapEncoder.JpegEncoderId, "gif" => BitmapEncoder.GifEncoderId,
                 "bmp" => BitmapEncoder.BmpEncoderId, "tif" or "tiff" => BitmapEncoder.TiffEncoderId, _ => null,
             };
-            if (encoder is null) return (Missing("ImageMagick", "ImageMagick.ImageMagick"), "");
+            if (encoder is null) return (Missing("ImageMagick"), "");
             await WindowsAsync(input, output, encoder.Value, ct);
             return (null, from == "gif" ? " (첫 장면만)" : "");
         }
 
         if (Media.Contains(from) && (Media.Contains(to) || to == "gif"))
         {
-            if (program("ffmpeg") is not { } ffmpeg) return (Missing("FFmpeg", "Gyan.FFmpeg"), "");
+            if (program("ffmpeg") is not { } ffmpeg) return (Missing("FFmpeg"), "");
             // protocol_whitelist: a playlist dressed up as a video cannot make it reach the network.
             return (await Run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", input, output], work, ct), "");
         }
 
         if (to == "pdf" && (Office.Contains(from) || PandocFrom.ContainsKey(from)))
         {
-            if (program("soffice.com") is not { } soffice) return (Missing("LibreOffice", "TheDocumentFoundation.LibreOffice"), "");
+            if (program("soffice.com") is not { } soffice) return (Missing("LibreOffice"), "");
             if (from is "md" or "markdown" or "rst" or "epub")
             {
                 var middle = Path.Combine(work, "in.docx");
@@ -124,14 +124,14 @@ public sealed class ConvertTools(EditSessions sessions, Func<string, string?>? f
 
         if (Office.Contains(from) && (to is "docx" or "xlsx" or "pptx" or "csv" or "odt" or "ods" or "odp"))
         {
-            if (program("soffice.com") is not { } soffice) return (Missing("LibreOffice", "TheDocumentFoundation.LibreOffice"), "");
+            if (program("soffice.com") is not { } soffice) return (Missing("LibreOffice"), "");
             return (await Office_(soffice, input, output, to, work, ct), "");
         }
 
         return ($"{from} → {to} 변환은 지원하지 않습니다.", "");
     }
 
-    static string Missing(string name, string winget) => $"이 변환에는 {name} 가 필요합니다. 설치되어 있지 않습니다. 설치: winget install {winget}";
+    static string Missing(string name) => $"이 변환에는 {name} 가 필요합니다. 설정의 AI > Qutra 확장에서 내려받으세요.";
 
     static async Task<string?> Run(string program, string[] args, string work, CancellationToken ct)
     {
@@ -144,7 +144,7 @@ public sealed class ConvertTools(EditSessions sessions, Func<string, string?>? f
     static async Task<string?> Pandoc(Func<string, string?> program, string input, string output, string from, string to, string work, CancellationToken ct) =>
         program("pandoc") is { } pandoc
             ? await Run(pandoc, ["--sandbox", "-s", "-f", PandocFrom[from], "-t", PandocTo[to], "-o", output, input], work, ct)
-            : Missing("Pandoc", "JohnMacFarlane.Pandoc");
+            : Missing("Pandoc");
 
     static async Task<string?> Office_(string soffice, string input, string output, string to, string work, CancellationToken ct)
     {

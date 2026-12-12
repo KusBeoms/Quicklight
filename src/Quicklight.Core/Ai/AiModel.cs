@@ -59,10 +59,14 @@ public static class AiModel
         return Http;
     }
 
-    /// <summary>Removes the downloaded runtime and model.</summary>
+    /// <summary>Removes the downloaded runtime and model. The extensions that share the folder stay (the settings window removes them).</summary>
     public static void Delete()
     {
-        if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, recursive: true);
+        if (!System.IO.Directory.Exists(Directory)) return;
+        var keep = QutraExtensions.All.Select(x => x.Id == "control" ? "agent-desktop" : x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in System.IO.Directory.GetDirectories(Directory))
+            if (!keep.Contains(Path.GetFileName(folder))) System.IO.Directory.Delete(folder, recursive: true);
+        foreach (var file in System.IO.Directory.GetFiles(Directory)) File.Delete(file);
     }
 
     /// <summary>
