@@ -148,7 +148,8 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         }
         catch (DecoderFallbackException) { throw new ArgumentException("requirements 파일은 UTF-8 로 저장해야 합니다."); }
         if (text.IndexOfAny(OtherLineBreaks) >= 0) throw new ArgumentException("requirements 파일에 보통이 아닌 줄 바꿈 글자(U+2028 등)가 있어 설치하지 않습니다.");
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
+        // A TAB parts words for pip (shlex) as a space does: checked, shown and handed over as one.
+        var lines = text.Replace('\t', ' ').Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
         if (lines.Length > MaxRequirementLines || lines.Any(l => l.Length > MaxRequirementLine)) throw new ArgumentException(tooMuch);
         for (int i = 0; i < lines.Length; i++)
             if (WhyRefused(lines[i], intoOriginal) is { } why)
@@ -158,7 +159,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
 
     static string? WhyRefused(string line, bool intoOriginal)
     {
-        if (AgentDesktopTools.Clean(line, MaxRequirementLine) != line.Replace('\t', ' ')) return "보이지 않는 글자가 있음";
+        if (AgentDesktopTools.Clean(line, MaxRequirementLine) != line) return "보이지 않는 글자가 있음";
         if (line.EndsWith('\\')) return "줄 끝의 \\ 로 잇는 줄은 쓸 수 없음";
         var code = Comment.Replace(line, "").Trim();
         if (code.Length == 0) return null;
@@ -232,7 +233,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
             var copy = Path.Combine(Directory.CreateDirectory(Path.Combine(ws.Sandbox, "requirements")).FullName, "requirements.txt");
             File.WriteAllText(copy, string.Join('\n', lines) + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             what = ["-r", copy];
-            shown = $"requirements 내용 ({AgentDesktopTools.Clean(rel, 200)} 전체, pip 은 이 내용을 읽습니다):\n" + string.Join('\n', lines.Select(l => "  " + l.Replace('\t', ' ')));
+            shown = $"requirements 내용 ({AgentDesktopTools.Clean(rel, 200)} 전체, pip 은 이 내용을 읽습니다):\n" + string.Join('\n', lines.Select(l => "  " + l));
         }
 
         // The original's own path, not the junction in the run copy: pip writes the path into the programs it installs.

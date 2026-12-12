@@ -328,6 +328,32 @@ public class PythonJavaToolsTests : IDisposable
         Assert.Contains("\n  " + line, Assert.Single(card.Asked).Summary);
     }
 
+    // pip splits the options with shlex, where a TAB separates words as a space does.
+    [Theory]
+    [InlineData("--index-url https://a.invalid\t-r../run/evil.txt", false)]
+    [InlineData("--trusted-host a.invalid\t--requirement=../run/evil.txt", false)]
+    [InlineData("--requirement\t../run/evil.txt", false)]
+    [InlineData("--index-url https://a.invalid\t-e.", true)]
+    [InlineData("--index-url https://a.invalid\t-e .", true)]
+    [InlineData("--find-links\t./wheels", true)]
+    public async Task A_tab_hides_no_option_from_the_requirements_check(string line, bool originalVenv)
+    {
+        var (r, card, _) = await InstallFile(Utf8(line + "\n"), originalVenv);
+
+        Assert.StartsWith("오류:", r);
+        Assert.Empty(card.Asked);
+    }
+
+    [Fact]
+    public async Task A_tab_is_a_space_on_the_card_and_in_what_pip_reads()
+    {
+        var (_, card, ws) = await InstallFile(Utf8("--index-url\thttps://a.invalid/simple\nrich\t==13.7.0\t# note\n"));
+
+        const string read = "--index-url https://a.invalid/simple\nrich ==13.7.0 # note\n";
+        Assert.Contains("\n  " + read.TrimEnd().Replace("\n", "\n  "), Assert.Single(card.Asked).Summary);
+        Assert.Equal(read, File.ReadAllText(Path.Combine(ws.Sandbox, "requirements", "requirements.txt")));
+    }
+
     [Fact]
     public async Task Autonomous_does_not_run_java_that_reads_a_key()
     {
