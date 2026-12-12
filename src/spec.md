@@ -187,6 +187,24 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 
   Markdown 은 `#` 제목(ATX)만 보며, 울타리 코드 블록(``` 와 ~~~)과 맨 위 YAML 머리말 안의 `#`·링크는 무시합니다. `md_edit_section` 은 제목 글자(`개요` 또는 단계까지 쓴 `## 개요`, 대소문자 무시)로 찾고 같은 제목이 여럿이면 줄 번호를 알려 주며 거절합니다. 절은 다음 같거나 높은 단계 제목 앞까지(하위 절 포함)이고, 제목 줄은 남기고 본문을 바꿉니다(앞뒤 빈 줄 정리, 다음 제목 앞 빈 줄 유지). `text` 첫 줄이 같거나 높은 단계의 제목이면 제목 줄도 함께 바꿉니다(이름 바꾸기). `md_insert_table` 은 `|` 를 `\|`, 줄바꿈을 `<br>` 로 바꾸고 열 수를 머리 줄에 맞추며 앞뒤에 빈 줄을 보탭니다. `md_check` 는 건너뛴 제목 단계와 상대 링크·그림·링크 정의의 없는 경로를 보고합니다(http(s), mailto 등 스킴, `#앵커`, `/` 로 시작하는 경로 제외, `#`·`?` 뒤는 무시, 수정 모드에서는 사본에 새로 만든 파일도 있는 것으로 침. `FormatKit.CheckLink` 는 `\\서버\공유` 같은 네트워크·`\` 로 시작·드라이브 경로와 작업 폴더 밖(수정 모드 밖에서는 `CheckReadable` 이 거절하는 곳)을 디스크에 대지 않고 "확인하지 않은 링크" 로 줄 번호만 알림).
 
+- **Word 도구** (`Formats/DocxTools.cs`, `.docx`. `DocumentFormat.OpenXml` 3.5.1, MIT). 파일은 메모리로 읽어(`MemoryStream`, 50MB 넘거나 펼친 크기 300MB 넘으면 거절) Open XML 로 열고, 고친 결과는 메모리에서 다 만든 뒤에야 `ws.PathToWrite` 로 사본에 같은 폴더 임시 파일을 거쳐 씁니다(`FormatKit.WriteAtomic`. 실패하면 사본도 되돌림 단계도 없음). 깨졌거나 Word 파일이 아니면 `Word 문서(.docx)로 읽을 수 없습니다` 로 알립니다. 외부 관계(연결된 그림·서식 파일)는 따라가지 않고, XML 은 SDK 기본 설정으로 읽습니다.
+
+  | 도구 | 인자 | 위험도 |
+  |---|---|---|
+  | docx_outline | path | Read (Heading1~9 의 단계·번호) |
+  | docx_read | path, from?, count? | Read (기본 100개, 약 4000자씩. 잘리면 `from=` 안내) |
+  | docx_insert_paragraph | path, after, text, style? | Write (줄바꿈마다 문단) |
+  | docx_replace_text | path, find, replace, count? | Write (바꾼 개수) |
+  | docx_delete_paragraphs | path, from, to | Write |
+  | docx_insert_table | path, after, rows, header? | Write (500줄·50열까지) |
+  | docx_set_style | path, paragraph, style | Write |
+  | docx_new | path, title? | Write (`.docx` 이름만, 있는 파일은 거절) |
+
+  - **번호**: 본문 바로 아래의 문단과 표를 차례로 1부터 셉니다(표도 한 번호, `[표 n: 행×열]` 로 보이고 `n` 은 표끼리의 순서). `after`·`from`·`to`·`paragraph` 는 모두 `docx_read`·`docx_outline` 이 보이는 이 번호이고, `after` 0 은 맨 위입니다. 머리글·바닥글·각주·글상자 안 문단은 번호가 없습니다. 지우면 번호가 밀리므로 모델에게 다시 읽으라고 안내합니다. 구역 나누기가 든 문단은 지우지 않습니다. 표 바로 옆에 표를 넣으면 합쳐지지 않게 빈 문단을 끼우고, 본문이 표로 끝나면 빈 문단을 붙입니다.
+  - **찾아 바꾸기** (`Formats/OpenXmlText.cs`, pptx 도구와 같이 씀): 문단의 글을 `w:t`(DrawingML 은 `a:t`) run 들의 글을 이어 붙인 것으로 보고 찾습니다. 글자 그대로(대소문자 구분), 문단 안에서만 찾고, 탭·줄바꿈·필드는 글에 들지 않습니다. 찾은 글이 여러 run 에 걸쳐도 바꾼 글은 찾은 글이 시작하는 run 에 들어가 그 서식을 유지하고, 걸쳐 있던 다른 run 은 그 부분만 비워집니다(run 자체는 남음). 앞에서부터 `count` 개까지, 바꾼 글은 다시 찾지 않습니다. `replace` 에 줄바꿈은 안 됩니다(문단을 나누려면 `docx_insert_paragraph`). 표 안·본문 전체가 대상이고 글상자 안 문단은 그것을 품은 문단에 포함됩니다. XML 에 못 쓰는 제어 문자는 `OpenXmlText.XmlSafe` 가 뺍니다. API: `Texts(문단)`, `TextOf`, `Replace(문단 또는 run 글 목록, find, replace, max)` → 바꾼 개수.
+  - **스타일**: `style` 은 스타일 id 나 이름(대소문자·공백 무시: `Heading1`, `Heading 1`, `heading 1`)이고, 문단 스타일만 봅니다. 문서에 없으면 `알 수 없는 스타일 'x'. 문서에 있는 스타일: Normal, Heading1 (heading 1), …` 로 문서의 스타일 목록을 돌려주고 아무것도 쓰지 않습니다. `style` 이 없으면 새 문단은 스타일 없음(Normal)입니다.
+  - **새 문서** (`DocxTemplate`): A4, 기본 글꼴 Calibri / 맑은 고딕 11pt, 스타일 Normal·Heading1~9·Title·ListBullet·ListNumber(글머리표·번호 정의 포함)·표 스타일 TableNormal·TableGrid. `title` 이 있으면 Title 문단 하나. `ws.Create` 로 만들어 `Added` 로 보이고, 이미 있는 경로(수정 모드에서 지운 원본 자리는 제외)는 거절합니다. 한계: 형식 도구는 그 형식의 기존 파일이 대화에 나와야 보이므로(`DocumentTools.Prepare`), 아직 `.docx` 가 하나도 안 나온 대화에서는 `docx_new` 가 목록에 없습니다.
+
 ## 빌드
 
 ```bat

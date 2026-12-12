@@ -61,26 +61,11 @@ public sealed record TextFile(string Text, Encoding Encoding, bool Bom, string N
     /// <summary>Throws InvalidOperationException when <see cref="Encoding"/> cannot hold the text (check before touching any file).</summary>
     public void CheckEncodable() => Encode();
 
-    /// <summary>Writes to a temporary file next to <paramref name="path"/> and moves it over, so a crash leaves the old file whole.</summary>
+    /// <summary>Writes through <see cref="FormatKit.WriteAtomic"/>: a crash leaves the old file whole.</summary>
     public void Save(string path)
     {
         var body = Encode();
         var preamble = !Bom ? [] : Encoding.CodePage switch { 65001 => new byte[] { 0xEF, 0xBB, 0xBF }, 1200 => [0xFF, 0xFE], 1201 => [0xFE, 0xFF], _ => [] };
-        var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        try
-        {
-            using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                f.Write(preamble);
-                f.Write(body);
-                f.Flush(true);
-            }
-            File.Move(temp, path, overwrite: true);
-        }
-        catch
-        {
-            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw;
-        }
+        FormatKit.WriteAtomic(path, [.. preamble, .. body]);
     }
 }

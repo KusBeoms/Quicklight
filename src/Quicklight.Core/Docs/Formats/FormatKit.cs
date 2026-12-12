@@ -103,6 +103,26 @@ public static class FormatKit
         return message;
     }
 
+    /// <summary>Writes to a temporary file next to <paramref name="path"/> and moves it over, so a crash leaves the old file whole.</summary>
+    public static void WriteAtomic(string path, byte[] bytes)
+    {
+        var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                f.Write(bytes);
+                f.Flush(true);
+            }
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
     /// <summary>Whether a link target could be checked, and if so whether it exists.</summary>
     public enum LinkState { Exists, Missing, Unchecked }
 
