@@ -53,12 +53,14 @@ public sealed class AiHost : IConsent, IDisposable
         _toolEngine = new SearchEngine(settings, new UsageStore(null), everything: everything, fileTimeout: TimeSpan.FromSeconds(31), probeRemotePaths: false,
             rates: settings.CurrencyConversion ? SearchEngine.CreateRateStore() : null);
         // Every tool asks through the gate: by the permission level it runs at once or comes to this host's card.
-        var gate = new PermissionGate(this, () => Permission.Parse(_settings.QutraPermission), Notice);
+        Func<PermissionLevel> level = () => Permission.Parse(_settings.QutraPermission);
+        var gate = new PermissionGate(this, level, Notice);
         var tools = new List<IAgentTools>
         {
             new Quicklight.Core.Docs.WorkspaceTools(Edits, gate),
-            // 형식마다 도구 묶음을 더하는 곳: 파일이 대화에 나오면 그 형식의 도구가 보임.
-            new Quicklight.Core.Docs.DocumentTools(Edits, [new Quicklight.Core.Docs.Formats.TxtTools(), new Quicklight.Core.Docs.Formats.MarkdownTools(), new Quicklight.Core.Docs.Formats.DocxTools()]),
+            // 형식마다 도구 묶음을 더하는 곳: 파일이 대화에 나오면 그 형식의 도구가 보임. 코드의 검사·실행은 게이트에 스스로 물음.
+            new Quicklight.Core.Docs.DocumentTools(Edits, [new Quicklight.Core.Docs.Formats.TxtTools(), new Quicklight.Core.Docs.Formats.MarkdownTools(), new Quicklight.Core.Docs.Formats.DocxTools(),
+                new Quicklight.Core.Docs.Formats.Code.JsonTools(), new Quicklight.Core.Docs.Formats.Code.JavaScriptTools(gate, level), new Quicklight.Core.Docs.Formats.Code.TypeScriptTools(gate, level)]),
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
             // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),
@@ -67,7 +69,9 @@ public sealed class AiHost : IConsent, IDisposable
             new LauncherTools(gate.ConfirmAsync),
             new FileOrganizerTools(gate),
             new DesktopTools(ClipboardAccess.Read, ClipboardAccess.Write),
-            new TerminalTools(gate, () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), () => Permission.Parse(_settings.QutraPermission)),
+            // 수정 모드 대화에서는 원본이 아니라 실행 사본에서 (너무 크면 TerminalTools 가 그 오류를 모델에게 알림).
+            new TerminalTools(gate, () => BusyConversation is { } c && Edits.For(c.Id) is { } ws ? Quicklight.Core.Docs.Formats.Code.RunCopy.Materialize(ws)
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), level),
         };
         // Computer control is its own switch (settings); its actions ask through the gate like every tool.
         _control = new KillSwitchTools(new AgentDesktopTools(), messageWindow, () => settings.ComputerControl, Cancel);
