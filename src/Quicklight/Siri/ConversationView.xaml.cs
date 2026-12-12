@@ -235,13 +235,13 @@ public partial class ConversationView : UserControl
             if (_progress is null)
             {
                 _progress = new AiProgress(18, 13, "TextBrush") { Margin = new Thickness(0, 2, 0, 12) };
-                _progress.SetState(host.State, confirmation is not null, animate: false);
+                _progress.SetState(host.State, confirmation is not null, animate: false, activity: host.Activity);
                 if (animate) UiMotion.Enter(_progress, offset: 3);
                 Activity.Children.Insert(0, _progress);
             }
             else
             {
-                _progress.SetState(host.State, confirmation is not null, animate);
+                _progress.SetState(host.State, confirmation is not null, animate, host.Activity);
                 if (started) UiMotion.Fade(_progress, 1);
             }
         }

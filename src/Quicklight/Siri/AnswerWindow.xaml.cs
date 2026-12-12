@@ -127,7 +127,7 @@ public partial class AnswerWindow : Window
             OnHostChanged();
             if (_mode != Mode.Pill) return;
 
-            _progress.SetState(_host.State, animate: false);
+            _progress.SetState(_host.State, activity: _host.Activity, animate: false);
             Status.Visibility = Visibility.Visible;
             Morph(PillRect(), PillRadius, UiMotion.Expand);
             UiMotion.Fade(Question, 0, UiMotion.Quick, () =>
@@ -205,7 +205,7 @@ public partial class AnswerWindow : Window
     {
         if (_mode != Mode.Pill) return;
         if (!ReferenceEquals(_host.BusyConversation, _conv) || _host.PendingConfirmation is not null) Expand();
-        else _progress.SetState(_host.State);
+        else _progress.SetState(_host.State, activity: _host.Activity);
     }
 
     /// <summary>

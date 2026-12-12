@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -15,7 +16,7 @@ namespace Quicklight.Siri;
 /// </summary>
 internal sealed class AiProgress : StackPanel
 {
-    static readonly string[] Texts = ["생각하는 중", "찾아보는 중", "확인 대기 중", "처리 대기 중"];
+    const int CachedRows = 8;
 
     // The band: half as wide as 0.9 of the text (with its padding), slanted like CSS 112deg, once across in 2.2 s.
     const double BandHalf = 0.9, SlantX = 0.927, SlantY = 0.375, SweepSeconds = 2.2;
@@ -24,13 +25,17 @@ internal sealed class AiProgress : StackPanel
     readonly string _foreground;
     readonly double _scale; // letter offsets and glow radii were chosen at 20 DIP text
     // Each state's words, one TextBlock a letter: the ordinary ones and a white, glowing copy over them.
-    readonly StackPanel[] _words, _glows;
+    readonly Dictionary<string, (StackPanel Words, StackPanel Glow)> _rows = [];
+    readonly Grid _labels, _glow;
+    readonly double _fontSize;
     readonly Border _shine;
     readonly LinearGradientBrush _band = new() { MappingMode = BrushMappingMode.Absolute };
     readonly TranslateTransform _sweep = new();
     // Runs while a newly shown label must stay; later requests wait in _next, latest wins.
     readonly DispatcherTimer _dwell = new() { Interval = TimeSpan.FromMilliseconds(1600) };
-    int _active, _next;
+    string _active = "", _next = "";
+    int _mode = -1, _seed = Environment.TickCount;
+    string _modeText = "";
 
     public AiProgress(double diameter, double fontSize, string foreground)
     {
@@ -38,19 +43,20 @@ internal sealed class AiProgress : StackPanel
         IsHitTestVisible = false;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal); // letters move by fractions of a pixel
         _foreground = foreground;
+        _fontSize = fontSize;
         _scale = fontSize / 20;
         _ring = new DotRing { Width = diameter, Height = diameter, VerticalAlignment = VerticalAlignment.Center };
         _ring.SetResourceReference(DotRing.DotBrushProperty, foreground);
         Children.Add(_ring);
 
         var labels = new Grid { Margin = new Thickness(diameter < 24 ? 8 : diameter > 40 ? 16 : 10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        _words = Texts.Select((text, i) => Row(text, i, fontSize, t => t.SetResourceReference(TextBlock.ForegroundProperty, foreground))).ToArray();
-        _glows = Texts.Select((text, i) => Row(text, i, fontSize, t => t.Foreground = Brushes.White)).ToArray();
-        foreach (var row in _words) labels.Children.Add(row);
+        _labels = labels;
+        // Wide enough for the longest phrase, so whatever holds this does not resize as the words change.
+        var typeface = new Typeface(TextElement.GetFontFamily(this), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        labels.MinWidth = ActivityText.Templates.Max(t => new FormattedText(t, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, 1).Width);
 
         // The mask sits outside the three shadows, so the halo is cut by the band too; the padding gives the halo room.
-        var glow = new Grid();
-        foreach (var row in _glows) glow.Children.Add(row);
+        var glow = _glow = new Grid();
         FrameworkElement lit = glow;
         foreach (var (radius, color) in new[] { (4.0, Colors.White), (11.0, Colors.White), (22.0, Color.FromRgb(0x8F, 0xBA, 0xFF)) })
         {
@@ -81,13 +87,29 @@ internal sealed class AiProgress : StackPanel
         };
     }
 
-    StackPanel Row(string text, int index, double fontSize, Action<TextBlock> paint)
+    (StackPanel Words, StackPanel Glow) Rows(string text)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = index == 0 ? Visibility.Visible : Visibility.Hidden };
+        if (_rows.TryGetValue(text, out var made)) return made;
+        if (_rows.Count >= CachedRows)
+            foreach (var (key, old) in _rows.Where(r => r.Key != _active).Take(1).ToList())
+            {
+                _labels.Children.Remove(old.Words);
+                _glow.Children.Remove(old.Glow);
+                _rows.Remove(key);
+            }
+        var rows = (Row(text, t => t.SetResourceReference(TextBlock.ForegroundProperty, _foreground)), Row(text, t => t.Foreground = Brushes.White));
+        _labels.Children.Insert(_labels.Children.Count - 1, rows.Item1); // under the glow
+        _glow.Children.Add(rows.Item2);
+        return _rows[text] = rows;
+    }
+
+    StackPanel Row(string text, Action<TextBlock> paint)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Hidden };
         foreach (char c in text)
         {
             // A plain space alone in a TextBlock may measure as nothing.
-            var letter = new TextBlock { Text = c == ' ' ? " " : c.ToString(), FontSize = fontSize };
+            var letter = new TextBlock { Text = c == ' ' ? "\u00A0" : c.ToString(), FontSize = _fontSize };
             paint(letter);
             row.Children.Add(letter);
         }
@@ -111,9 +133,21 @@ internal sealed class AiProgress : StackPanel
             new DoubleAnimation(-BandHalf * full, (1 + BandHalf) * full, TimeSpan.FromSeconds(SweepSeconds)) { RepeatBehavior = RepeatBehavior.Forever });
     }
 
-    public void SetState(AiState state, bool awaitingConfirmation = false, bool animate = true)
+    public void SetState(AiState state, bool awaitingConfirmation = false, bool animate = true, string? activity = null)
     {
-        _next = awaitingConfirmation ? 2 : state == AiState.Loading ? 3 : state == AiState.Searching ? 1 : 0;
+        // Confirming and loading keep one phrase for as long as they last; otherwise the session's own words.
+        int mode = awaitingConfirmation ? 1 : state == AiState.Loading ? 2 : 0;
+        if (mode != _mode)
+        {
+            _mode = mode;
+            _modeText = mode == 1 ? ActivityText.Confirming(_seed++) : mode == 2 ? ActivityText.Loading(_seed++) : ActivityText.Thinking(_seed++);
+        }
+        SetActivity(mode == 0 ? activity ?? _modeText : _modeText, awaitingConfirmation, animate);
+    }
+
+    public void SetActivity(string text, bool awaitingConfirmation, bool animate = true)
+    {
+        _next = text;
         _ring.Spinning = !awaitingConfirmation;
         if (!animate || !IsVisible || !UiMotion.Enabled) Show(false);
         else if (!_dwell.IsEnabled && _next != _active) Show(true);
@@ -121,32 +155,33 @@ internal sealed class AiProgress : StackPanel
 
     void Show(bool animate)
     {
-        int old = _active;
+        var old = _active;
+        var shown = Rows(_next);
         _active = _next;
-        AutomationProperties.SetName(this, Texts[_active]);
+        AutomationProperties.SetName(this, _active);
         _dwell.Stop();
         _dwell.Start();
 
-        // Hidden rows still reserve their width.
-        foreach (var rows in new[] { _words, _glows })
-        {
-            for (int i = 0; i < rows.Length; i++)
+        animate &= old.Length > 0 && old != _active && _rows.ContainsKey(old);
+        foreach (var (text, rows) in _rows)
+            foreach (var row in new[] { rows.Words, rows.Glow })
             {
-                rows[i].Visibility = i == _active || (animate && i == old) ? Visibility.Visible : Visibility.Hidden;
-                foreach (UIElement letter in rows[i].Children)
+                row.Visibility = text == _active || (animate && text == old) ? Visibility.Visible : Visibility.Hidden;
+                foreach (UIElement letter in row.Children)
                 {
                     letter.BeginAnimation(OpacityProperty, null);
                     letter.Opacity = 1;
                     letter.RenderTransform = Transform.Identity;
                 }
             }
-            if (!animate) continue;
-
-            int k = 0;
-            foreach (UIElement letter in rows[old].Children) Move(letter, 1, 0, 0, -9 * _scale, k++ * 35, 240);
-            int start = 200 + k * 35; // the new words wait until the old ones are gone
-            k = 0;
-            foreach (UIElement letter in rows[_active].Children) Move(letter, 0, 1, 10 * _scale, 0, start + k++ * 40, 320);
+        if (!animate) return;
+        foreach (var (leaving, entering) in new[] { (_rows[old].Words, shown.Words), (_rows[old].Glow, shown.Glow) })
+        {
+            int n = 0;
+            foreach (UIElement letter in leaving.Children) Move(letter, 1, 0, 0, -9 * _scale, n++ * 35, 240);
+            int start = 200 + n * 35; // the new words wait until the old ones are gone
+            n = 0;
+            foreach (UIElement letter in entering.Children) Move(letter, 0, 1, 10 * _scale, 0, start + n++ * 40, 320);
         }
     }
 

@@ -32,6 +32,12 @@ public sealed class AiHost : IConsent, IDisposable
     public Conversation? BusyConversation { get; private set; }
     public AiState State { get; private set; } = AiState.Idle;
 
+    /// <summary>The words for what it is doing (null before the first of a question).</summary>
+    public string? Activity { get; private set; }
+    // A model that thinks for long gets new words every few seconds; a tool's words stay.
+    readonly System.Windows.Threading.DispatcherTimer _rethink = new() { Interval = TimeSpan.FromSeconds(5) };
+    int _rethinks;
+
     /// <summary>Anything on screen that shows the AI changed: state, messages, history.</summary>
     public event Action? Changed;
 
@@ -88,6 +94,19 @@ public sealed class AiHost : IConsent, IDisposable
             State = s;
             Changed?.Invoke();
         });
+        Session.ActivityChanged += text => _ui.BeginInvoke(() =>
+        {
+            Activity = text;
+            _rethink.Stop();
+            if (Core.Ai.ActivityText.IsThinking(text)) _rethink.Start();
+            Changed?.Invoke();
+        });
+        _rethink.Tick += (_, _) =>
+        {
+            if (!IsBusy) { _rethink.Stop(); return; }
+            Activity = Core.Ai.ActivityText.Thinking(++_rethinks);
+            Changed?.Invoke();
+        };
         PurgeOld();
     }
 
@@ -136,13 +155,14 @@ public sealed class AiHost : IConsent, IDisposable
         var cts = _cts = new CancellationTokenSource();
         BusyConversation = conv;
         State = AiState.Working;
+        Activity = null;
         Changed?.Invoke();
         try { await Session.AskAsync(conv, text, attachments, cts.Token); }
         catch (OperationCanceledException) { } // Esc, or the panel was closed: the late answer is dropped
         catch (Exception ex) { Log.Error("ai ask failed", ex); }
         finally
         {
-            if (_cts == cts) { _cts = null; BusyConversation = null; }
+            if (_cts == cts) { _cts = null; BusyConversation = null; _rethink.Stop(); }
             Changed?.Invoke();
         }
     }

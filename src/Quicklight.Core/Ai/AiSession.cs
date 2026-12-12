@@ -58,6 +58,10 @@ public sealed partial class AiSession : IDisposable
     /// <summary>Loading while the model starts, Working when it answers, Searching while a read-only tool runs, then Answer or Error (Idle after a cancel).</summary>
     public event Action<AiState>? StateChanged;
 
+    /// <summary>What it is doing, in words: before the model is asked and before a tool runs.</summary>
+    public event Action<string>? ActivityChanged;
+    int _seed = Environment.TickCount; // counts up, so the same phrase does not come twice in a row
+
     /// <summary>Loads the model ahead of the first question so it answers sooner.</summary>
     public Task WarmUpAsync() => _fake || (_remote() is null && AiModel.IsAvailable) ? RunAsync(() => Task.FromResult(0), default) : Task.CompletedTask;
 
@@ -156,6 +160,7 @@ public sealed partial class AiSession : IDisposable
             foreach (var t in _tools.OrderBy(t => t.Priority)) foreach (var x in t.Tools) tools.TryAdd(x.Name, (t, x)); // the first one wins
             var toolsJson = ToolsJson(tools.Values.Select(x => x.Tool).ToList());
             FitContext(messages);
+            ActivityChanged?.Invoke(ActivityText.Thinking(_seed++));
             var message = await ChatAsync(messages, toolsJson, ct);
             if (message["tool_calls"] is not JsonArray { Count: > 0 } calls)
                 return new ChatMessage { Role = ChatRole.Assistant, Text = Think().Replace(message["content"]?.GetValue<string>() ?? "", "").Trim() };
@@ -204,6 +209,7 @@ public sealed partial class AiSession : IDisposable
         bool searching = false;
         try
         {
+            ActivityChanged?.Invoke(ActivityText.ForTool(name, args, _seed++));
             // Every tool goes through the consent (the permission gate decides by level), a request on a sensitive file at every
             // level. One that asks inside owns its consent, the sensitive check included, so it is not asked twice. Without a
             // consent handler only reading tools on files that are not sensitive run. Relative paths count against the
