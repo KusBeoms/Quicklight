@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Quicklight.Core.Ai;
 using Quicklight.Core.Docs;
+using Quicklight.Core.Docs.Formats.Code;
 
 namespace Quicklight.Tests;
 
@@ -99,6 +100,15 @@ public class TerminalToolsTests : IDisposable
         var result = await tools.CallAsync("run_command", new JsonObject { ["command"] = "echo x> made.txt" }, default);
         Assert.Contains("거절", result);
         Assert.False(File.Exists(Path.Combine(_dir, "made.txt")));
+    }
+
+    [Fact]
+    public async Task A_run_copy_that_cannot_be_made_is_explained()
+    {
+        var tools = new TerminalTools(_card, () => throw new InvalidOperationException(RunCopy.TooBig), () => PermissionLevel.Read);
+        var result = await tools.CallAsync("run_command", new JsonObject { ["command"] = "echo hi" }, default);
+        Assert.Equal("오류: 폴더가 너무 커서 실행 사본을 만들 수 없습니다", result);
+        Assert.Empty(_card.Asked);
     }
 
     [Fact]

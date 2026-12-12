@@ -66,7 +66,7 @@ public sealed class EditWorkspace
             var state = Path.Combine(d, "state.json");
             var last = File.Exists(state) ? File.GetLastWriteTimeUtc(state) : Directory.GetLastWriteTimeUtc(d);
             if (DateTime.UtcNow - last <= age) continue;
-            try { Directory.Delete(d, true); n++; }
+            try { Formats.Code.RunCopy.RemoveTree(d); n++; } // a run copy's junctions go as links, their targets stay
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return n;
@@ -374,10 +374,8 @@ public sealed class EditWorkspace
         return new ApplyResult(written, [], conflicts);
     }
 
-    public void Discard()
-    {
-        if (Directory.Exists(Sandbox)) Directory.Delete(Sandbox, true);
-    }
+    /// <summary>Deletes the sandbox; the junctions of its run copy go as links, the folders they point at stay.</summary>
+    public void Discard() => Formats.Code.RunCopy.RemoveTree(Sandbox);
 
     // ---------- diff ----------
 

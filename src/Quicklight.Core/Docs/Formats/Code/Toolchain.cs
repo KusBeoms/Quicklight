@@ -1,0 +1,55 @@
+namespace Quicklight.Core.Docs.Formats.Code;
+
+/// <summary>
+/// Where the programs the code tools start are. Only local folders are looked in: a PATH entry on the network (\\server\…,
+/// a mapped network drive) or a relative one is skipped, so finding a program never touches a network path. Code tools take a finder function
+/// (this <see cref="Find"/> by default) so tests can pretend a program is missing or fake one.
+/// </summary>
+public static class Toolchain
+{
+    /// <summary>The full path of <paramref name="exe"/> (a name like "node", or "py.exe"): PATH with PATHEXT, then the known install folders. Null when absent.</summary>
+    public static string? Find(string exe)
+    {
+        if (exe.Length == 0 || exe.IndexOfAny(['\\', '/', ':']) >= 0) return null;
+        var exts = Path.HasExtension(exe) ? [""]
+            : (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => d.Trim().Trim('"')).Concat(Known(exe));
+        foreach (var dir in dirs)
+        {
+            if (!Path.IsPathFullyQualified(dir) || Quicklight.Core.Providers.PathProvider.IsNetwork(dir)) continue;
+            foreach (var ext in exts)
+            {
+                var full = Path.Combine(dir, exe + ext);
+                if (File.Exists(full)) return full;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Where installers put these programs when PATH does not say.</summary>
+    static IEnumerable<string> Known(string exe)
+    {
+        string Env(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
+        var name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+        return name switch
+        {
+            "py" => [Path.Combine(Env(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python", "Launcher"), Env(Environment.SpecialFolder.Windows)],
+            "node" or "npm" or "npx" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "nodejs")],
+            "cargo" or "rustc" or "rustup" => [Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".cargo", "bin")],
+            "dotnet" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "dotnet")],
+            _ => [],
+        };
+    }
+
+    /// <summary>The newest Visual Studio's VsDevCmd.bat (vswhere -latest -find Common7\Tools\VsDevCmd.bat), or null without one.</summary>
+    public static string? VsDevCmd()
+    {
+        var vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        if (!File.Exists(vswhere)) return null;
+        // On the pool: a caller on a UI thread must not wait on a continuation that needs that thread.
+        var r = Task.Run(() => ProcessRunner.RunAsync(vswhere, ["-latest", "-find", @"Common7\Tools\VsDevCmd.bat"], Path.GetDirectoryName(vswhere)!, TimeSpan.FromSeconds(15), default)).GetAwaiter().GetResult();
+        var line = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return r.ExitCode == 0 && line is not null && Path.IsPathFullyQualified(line) && File.Exists(line) ? line : null;
+    }
+}

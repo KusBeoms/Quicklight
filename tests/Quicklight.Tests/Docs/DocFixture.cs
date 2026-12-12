@@ -26,7 +26,7 @@ public sealed class DocFixture : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Base, true); }
+        try { Quicklight.Core.Docs.Formats.Code.RunCopy.RemoveTree(Base); } // run copies hold junctions: Directory.Delete throws on those
         finally { Directory.Delete(Outside, true); }
     }
 

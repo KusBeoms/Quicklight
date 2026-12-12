@@ -4,7 +4,7 @@ using Quicklight.Core.Docs;
 namespace Quicklight.Core.Ai;
 
 /// <summary>
-/// run_command: one cmd.exe command line in <paramref name="workDir"/>, 60 seconds at most, the whole process tree killed
+/// run_command: one cmd.exe command line in <paramref name="workDir"/> (in edit mode the run copy, see RunCopy), 60 seconds at most, the whole process tree killed
 /// after. Irreversible, so every level but Autonomous asks first. It asks the gate itself, after looking at the command:
 /// one that seems to touch a sensitive file is asked about as sensitive, and at Autonomous, where nothing would ask, it is
 /// not run at all (nor passed to the gate, which would report it as approved).
@@ -36,7 +36,10 @@ public sealed class TerminalTools(IConsent consent, Func<string> workDir, Func<P
         if (name != "run_command") return "알 수 없는 도구: " + name;
         if (Command(args) is not { } command) return "인자 오류: command가 필요합니다.";
         if (command.Length > MaxCommand) return $"인자 오류: 명령이 너무 깁니다 ({command.Length}자, 최대 {MaxCommand}자). 나눠서 실행하세요.";
-        var dir = workDir();
+        string dir;
+        try { dir = workDir(); } // in edit mode the run copy, built now: it can be too big or fail on the disk
+        catch (InvalidOperationException ex) { return "오류: " + ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "파일 오류: 실행 사본을 만들지 못했습니다: " + ex.Message; }
         var hit = SensitiveFiles.InCommand(command, dir);
         if (hit is not null && level() == PermissionLevel.Autonomous)
             return $"보안에 민감한 파일({hit})을 건드리는 명령이라 실행을 멈췄습니다. 이 명령이 꼭 필요하면 무엇을 왜 하려는지 사용자에게 설명하고 허락을 받으세요.";
