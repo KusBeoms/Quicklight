@@ -28,7 +28,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
     static readonly Regex Package = new(
         @"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?(\[[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*\])?((===?|!=|<=|>=|~=|<|>)[A-Za-z0-9.*+!_-]+(,(===?|!=|<=|>=|~=|<|>)[A-Za-z0-9.*+!_-]+)*)?\z",
         RegexOptions.CultureInvariant);
-    static readonly Regex Archive = new(@"\.(whl|zip|tar|gz|tgz|bz2|xz|egg|tbz|txz|tlz|lz|lzma)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Archive = new(@"\.(whl|zip|tar|gz|tgz|bz2|xz|egg|tbz|txz|tlz|tar\.lz|tar\.lzma)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>pip takes a marker and [extras] off before it looks at the file name.</summary>
     static bool IsArchive(string requirement) => Archive.IsMatch(requirement) || Archive.IsMatch(requirement.Split(';', '[')[0].Trim());
@@ -173,6 +173,8 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         var first = Array.FindIndex(words, w => w.StartsWith('-'));
         var requirement = string.Join(' ', first < 0 ? words : words[..first]).Trim();
         if (requirement.StartsWith('"') || requirement.StartsWith('\'')) return "따옴표로 시작하는 줄은 쓸 수 없음";
+        // pip normalizes the path before it looks for a URL, so ".." in an address climbs back into the run copy.
+        if (intoOriginal && requirement.Split(';')[0].Contains("..", StringComparison.Ordinal)) return "원본 가상 환경에는 .. 가 든 주소나 경로를 쓰지 않음";
         if (requirement.Length > 0 && intoOriginal && !FromAddress.IsMatch(requirement) && !(ByName.IsMatch(requirement) && !IsArchive(requirement)))
             return "원본 가상 환경에는 패키지 이름과 http(s) 주소만 설치함 (로컬 경로 안 됨)";
         if (first < 0) return null;
@@ -188,6 +190,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
             if (!editable && !ValueOptions.Contains(name)) return "-r, -c 를 비롯해 허용하지 않는 옵션";
             var value = equals >= 0 ? options[i][(equals + 1)..] : ++i < options.Count ? options[i] : "";
             if (value.Length == 0 || value.StartsWith('-')) return "옵션의 값이 없음";
+            if (intoOriginal && AddressOptions.Contains(name) && value.Contains("..", StringComparison.Ordinal)) return "원본 가상 환경에는 .. 가 든 주소를 쓰지 않음";
             if (intoOriginal && AddressOptions.Contains(name)
                 && !value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 return "원본 가상 환경에는 로컬 경로를 쓰지 않음";

@@ -185,6 +185,10 @@ public class PythonJavaToolsTests : IDisposable
     [InlineData("a.tlz")]
     [InlineData("a.tar.lz")]
     [InlineData("a.tar.lzma")]
+    [InlineData("pkg @ https://h/../../a.tar.gz")]
+    [InlineData("pkg[x] @ https://h/../..")]
+    [InlineData("--find-links https://a.invalid/../../../run")]
+    [InlineData("--index-url=https://h/../..")]
     public async Task Install_takes_only_package_names(string packages)
     {
         Venv();
