@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Quicklight.Core;
 using Quicklight.Core.Ai;
+using Quicklight.Core.Docs;
 
 namespace Quicklight.Siri;
 
@@ -123,6 +124,7 @@ public partial class ConversationView : UserControl
             UpdateActivity(host, busy, confirmation, animate);
         }
         UpdateInput();
+        UpdateEditBar();
         if (changed || !animate) FollowEnd();
     }
 
@@ -298,6 +300,72 @@ public partial class ConversationView : UserControl
         stack.Children.Add(buttons);
         card.Child = stack;
         return card;
+    }
+
+    // ---------- document edit mode ----------
+
+    EditWorkspace? EditWs => _conv is { } c ? _host?.Edits.For(c.Id) : null;
+
+    void UpdateEditBar()
+    {
+        var ws = EditWs;
+        EditBar.Visibility = ws is null ? Visibility.Collapsed : Visibility.Visible;
+        if (ws is null) return;
+        // ponytail: Changes() walks the sandbox on every render; fine for a handful of edited files.
+        EditLabel.Text = $"문서 수정 모드 · {Path.GetFileName(ws.Root)} · 변경 {ws.Changes().Count}개";
+        EditButtons.IsEnabled = !ReferenceEquals(_host?.BusyConversation, _conv); // the tools may be using the workspace
+    }
+
+    void EditDiff_Click(object sender, RoutedEventArgs e)
+    {
+        if (EditWs is not { } ws) return;
+        var diff = Edit(() => ws.Diff(maxChars: 20_000), "차이를 읽지 못했습니다");
+        if (diff is null) return;
+        // Not saved with the conversation, like a notice. A ``` inside the diff must not close the block.
+        var block = MarkdownView.Build(diff.Length == 0 ? "바뀐 것이 없습니다." : "```\n" + diff.Replace("```", "`\u200B``") + "\n```", this);
+        if (block is FrameworkElement fe) fe.Margin = new Thickness(0, 0, 0, 14);
+        if (IsVisible) UiMotion.Enter(block, offset: 3);
+        Messages.Children.Add(block);
+        FollowEnd();
+    }
+
+    void EditApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (_conv is not { } conv || _host is null || EditWs is not { } ws) return;
+        if (MessageBox.Show(Window.GetWindow(this), $"수정한 내용을 원본 폴더({ws.Root})에 반영할까요?\n지운 파일은 휴지통으로 갑니다.", "문서 수정 모드",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (Edit(() => _host.Edits.Apply(conv.Id), "반영하지 못했습니다") is { } r)
+            AddNotice(r.Conflicts.Count == 0 ? $"반영했습니다: 파일 {r.Written.Count}개" + (r.Deleted.Count > 0 ? $", 삭제 {r.Deleted.Count}개" : "")
+                : $"원본이 그사이 바뀌었거나 쓸 수 없어 반영하지 못한 파일 {r.Conflicts.Count}개 (수정 모드에 남아 있음): {string.Join(", ", r.Conflicts.Take(20))}");
+    }
+
+    void EditSaveAs_Click(object sender, RoutedEventArgs e)
+    {
+        if (_conv is not { } conv || _host is null || EditWs is null) return;
+        var dlg = new OpenFolderDialog { Title = "수정한 파일을 저장할 폴더" };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        if (Edit(() => _host.Edits.SaveAs(conv.Id, dlg.FolderName), "저장하지 못했습니다") is { } r)
+            AddNotice(r.Conflicts.Count == 0 ? $"저장했습니다: {dlg.FolderName} (파일 {r.Written.Count}개)"
+                : $"같은 이름이 이미 있거나 쓸 수 없어 저장하지 못한 파일 {r.Conflicts.Count}개 (수정 모드에 남아 있음): {string.Join(", ", r.Conflicts.Take(20))}");
+    }
+
+    void EditDiscard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_conv is not { } conv || _host is null || EditWs is null) return;
+        if (MessageBox.Show(Window.GetWindow(this), "수정한 내용을 버릴까요? 원본은 그대로입니다.", "문서 수정 모드",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (Edit(() => { _host.Edits.Discard(conv.Id); return true; }, "버리지 못했습니다")) AddNotice("수정 내용을 버렸습니다. 원본은 그대로입니다.");
+    }
+
+    /// <summary>Runs a bar action; a failure becomes a notice instead of a crash.</summary>
+    T? Edit<T>(Func<T> act, string failed)
+    {
+        try { return act(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            AddNotice($"{failed}: {ex.Message}");
+            return default;
+        }
     }
 
     // ---------- input ----------

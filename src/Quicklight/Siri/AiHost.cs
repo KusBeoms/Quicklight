@@ -25,6 +25,9 @@ public sealed class AiHost : IConsent, IDisposable
     public ConversationStore Store { get; }
     public AiSession Session { get; }
 
+    /// <summary>Each conversation's document edit mode (the tools and the conversation view's bar share it).</summary>
+    public Quicklight.Core.Docs.EditSessions Edits { get; } = new();
+
     /// <summary>The conversation being answered right now, and what the AI is doing.</summary>
     public Conversation? BusyConversation { get; private set; }
     public AiState State { get; private set; } = AiState.Idle;
@@ -43,6 +46,7 @@ public sealed class AiHost : IConsent, IDisposable
         _settings = settings;
         Store = new ConversationStore(ConversationStore.DefaultPath);
         Store.Changed += () => _ui.BeginInvoke(() => Changed?.Invoke());
+        Edits.Changed += _ => _ui.BeginInvoke(() => Changed?.Invoke()); // may come from the tool thread
 
         // The model gets its own engine, like the MCP server: no probing of network paths it might be tricked into asking for.
         var everything = settings.FileSearch ? new Core.Everything.EverythingClient(TimeSpan.FromSeconds(15), failFast: false) : null;
@@ -52,6 +56,7 @@ public sealed class AiHost : IConsent, IDisposable
         var gate = new PermissionGate(this, () => Permission.Parse(_settings.QutraPermission), Notice);
         var tools = new List<IAgentTools>
         {
+            new Quicklight.Core.Docs.WorkspaceTools(Edits, gate),
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
             // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),

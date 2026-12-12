@@ -5,12 +5,26 @@
          (TextBrush, GlyphBackBrush, ...) come from whichever window hosts it: dark ink in the panel, the system theme in the app. -->
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+        <!-- Document edit mode of this conversation: shown while it has a workspace. The buttons are the user's own, so no consent card. -->
+        <Border x:Name="EditBar" Margin="16,10,16,0" Padding="12,8,8,8" CornerRadius="14" Background="{DynamicResource GlyphBackBrush}" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="EditLabel" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}" />
+                <WrapPanel x:Name="EditButtons" Margin="0,6,0,0">
+                    <Button Content="차이 보기" Style="{StaticResource SiriFlatButton}" Margin="0,0,6,0" Click="EditDiff_Click" />
+                    <Button Content="반영" Style="{StaticResource SiriFlatButton}" Margin="0,0,6,0" Click="EditApply_Click" />
+                    <Button Content="다른 곳에 저장" Style="{StaticResource SiriFlatButton}" Margin="0,0,6,0" Click="EditSaveAs_Click" />
+                    <Button Content="버리기" Style="{StaticResource SiriFlatButton}" Click="EditDiscard_Click" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer x:Name="Scroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                       ScrollChanged="Scroll_ScrollChanged">
             <StackPanel Margin="20,16,20,16">
                 <StackPanel x:Name="Messages" SizeChanged="Messages_SizeChanged" />
@@ -18,9 +32,9 @@
             </StackPanel>
         </ScrollViewer>
 
-        <WrapPanel x:Name="Chips" Grid.Row="1" Margin="20,0,20,8" Visibility="Collapsed" />
+        <WrapPanel x:Name="Chips" Grid.Row="2" Margin="20,0,20,8" Visibility="Collapsed" />
 
-        <Grid Grid.Row="2" Margin="16,6,16,16">
+        <Grid Grid.Row="3" Margin="16,6,16,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
