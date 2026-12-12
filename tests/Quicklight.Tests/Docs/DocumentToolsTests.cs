@@ -93,6 +93,18 @@ public class DocumentToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleted_file_activates_nothing_and_cannot_be_opened()
+    {
+        _f.Write("a.md", "# a\n");
+        var ws = _f.Start();
+        ws.Delete("a.md");
+        Assert.Equal(["open_document"], Names(Create("a.md 를 읽어 줘")));
+        var t = Create();
+        Assert.Contains("파일이 없습니다", await t.CallAsync("open_document", new JsonObject { ["path"] = "a.md" }, default));
+        Assert.Equal(["open_document"], Names(t));
+    }
+
+    [Fact]
     public async Task Open_document_activates_next_step()
     {
         var path = Outside("n.md");

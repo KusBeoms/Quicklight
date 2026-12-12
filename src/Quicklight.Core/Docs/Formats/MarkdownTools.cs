@@ -206,6 +206,7 @@ public sealed partial class MarkdownTools : IFormatTools
             if (headings[i].Level > headings[i - 1].Level + 1)
                 problems.Add($"줄 {headings[i].Line}: 제목 단계를 건너뜀 ({new string('#', headings[i - 1].Level)} → {new string('#', headings[i].Level)} \"{headings[i].Title}\")");
         int skipped = problems.Count;
+        var notChecked = new List<int>();
         for (int i = 0; i < lines.Count; i++)
         {
             if (code[i]) continue;
@@ -219,12 +220,16 @@ public sealed partial class MarkdownTools : IFormatTools
                 int cut = target.IndexOfAny(['#', '?']);
                 if (cut >= 0) target = target[..cut];
                 try { target = Uri.UnescapeDataString(target); } catch (UriFormatException) { }
-                if (target.Length == 0 || FormatKit.LinkExists(ws, at.Logical, target)) continue;
+                if (target.Length == 0) continue;
+                var state = FormatKit.CheckLink(ws, at.Logical, target);
+                if (state == FormatKit.LinkState.Unchecked) { notChecked.Add(i + 1); continue; }
+                if (state == FormatKit.LinkState.Exists) continue;
                 problems.Add($"줄 {i + 1}: 없는 {(image ? "그림" : "링크")} 경로 {AgentDesktopTools.Clean(target, 120)}");
             }
         }
-        if (problems.Count == 0) return "문제가 없습니다 (제목 단계, 상대 링크·그림 경로).";
+        var note = notChecked.Count == 0 ? "" : $"\n확인하지 않은 링크 {notChecked.Count}개 (절대·네트워크 경로이거나 작업 폴더 밖): 줄 {string.Join(", ", notChecked.Distinct().Take(10))}";
+        if (problems.Count == 0) return "문제가 없습니다 (제목 단계, 상대 링크·그림 경로)." + note;
         var shown = problems.Take(MaxReported).ToList();
-        return $"제목 단계 건너뜀 {skipped}개, 깨진 링크·그림 {problems.Count - skipped}개:\n" + string.Join('\n', shown) + (problems.Count > shown.Count ? $"\n… 외 {problems.Count - shown.Count}개" : "");
+        return $"제목 단계 건너뜀 {skipped}개, 깨진 링크·그림 {problems.Count - skipped}개:\n" + string.Join('\n', shown) + (problems.Count > shown.Count ? $"\n… 외 {problems.Count - shown.Count}개" : "") + note;
     }
 }

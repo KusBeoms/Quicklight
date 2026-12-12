@@ -65,6 +65,7 @@ public static class FormatKit
         if (ws is not null && InWorkspace(ws, path))
         {
             var rel = ws.Resolve(path);
+            if (!ws.Exists(rel)) throw new FileNotFoundException("파일이 없습니다: " + path); // a deleted original is gone, though it is still on disk
             found = new(ws.PathToRead(rel), ws.FullOriginal(rel));
         }
         else
@@ -93,19 +94,35 @@ public static class FormatKit
         var rel = ws.Resolve(path);
         var file = TextFile.Load(Locate(ws, rel).Physical);
         var (text, message) = edit(file);
-        if (text is not null) (file with { Text = text }).Save(ws.PathToWrite(rel));
+        if (text is not null)
+        {
+            var edited = file with { Text = text };
+            edited.CheckEncodable(); // before PathToWrite: a refusal must leave no overlay copy and no undo step
+            edited.Save(ws.PathToWrite(rel));
+        }
         return message;
     }
 
-    /// <summary>Whether a link written in the document at <paramref name="docLogical"/> leads to something that exists (in edit mode the overlay counts).</summary>
-    public static bool LinkExists(EditWorkspace? ws, string docLogical, string target)
+    /// <summary>Whether a link target could be checked, and if so whether it exists.</summary>
+    public enum LinkState { Exists, Missing, Unchecked }
+
+    /// <summary>
+    /// Whether a link written in the document at <paramref name="docLogical"/> leads to something that exists (in edit mode the overlay counts).
+    /// Only paths the tools may read anyway are probed: in edit mode inside the folder, otherwise what <c>DesktopTools.CheckReadable</c> lets through.
+    /// A rooted, drive, network or device target and anything that leaves the folder is <see cref="LinkState.Unchecked"/> and never touches the disk.
+    /// </summary>
+    public static LinkState CheckLink(EditWorkspace? ws, string docLogical, string target)
     {
+        target = target.Replace('/', '\\');
+        if (target.StartsWith('\\') || Path.IsPathRooted(target) || target.Contains(':')) return LinkState.Unchecked;
         try
         {
-            var full = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(docLogical)!, target.Replace('/', '\\')));
-            if (ws is not null && SafePaths.Under(full, ws.Root)) return ws.Exists(full);
-            return File.Exists(full) || Directory.Exists(full);
+            var full = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(docLogical)!, target));
+            if (ws is not null)
+                return SafePaths.Under(full, ws.Root) ? (ws.Exists(full) ? LinkState.Exists : LinkState.Missing) : LinkState.Unchecked;
+            full = DesktopTools.CheckReadable(full); // network paths, AppData, hidden items: refused
+            return File.Exists(full) || Directory.Exists(full) ? LinkState.Exists : LinkState.Missing;
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return LinkState.Unchecked; }
     }
 }

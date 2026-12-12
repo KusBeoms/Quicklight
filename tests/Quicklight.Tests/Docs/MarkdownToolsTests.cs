@@ -121,6 +121,25 @@ public class MarkdownToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Check_never_probes_network_rooted_or_outside_targets()
+    {
+        _f.Write("docs/a.md", "[a](\\\\host\\share\\a.png) ![b](C:\\x.png) ![c](..\\..\\outside.png) [d](\\rooted.md) [e](<//h/s/x.png>)\n");
+        var ws = _f.Start();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var r = await Call(_md, "md_check", ws, new { path = "docs/a.md" });
+        watch.Stop();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2));
+        Assert.DoesNotContain("없는", r);
+        Assert.Contains("확인하지 않은 링크 3개", r); // UNC, ..\..\ and the rooted one; C: and // are plain skips like http
+        Assert.Contains("줄 1", r);
+        Assert.Equal(FormatKit.LinkState.Unchecked, FormatKit.CheckLink(null, Path.Combine(_f.Outside, "a.md"), @"\\host\share\a.png"));
+        Assert.Equal(FormatKit.LinkState.Unchecked, FormatKit.CheckLink(null, Path.Combine(_f.Outside, "a.md"), @"C:\x.png"));
+        Assert.Equal(FormatKit.LinkState.Missing, FormatKit.CheckLink(null, Path.Combine(_f.Outside, "a.md"), "none.png"));
+    }
+
+    [Fact]
     public async Task Check_counts_a_file_added_in_edit_mode()
     {
         _f.Write("a.md", "[새](new.md)\n");

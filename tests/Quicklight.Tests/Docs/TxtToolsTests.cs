@@ -127,6 +127,35 @@ public class TxtToolsTests : IDisposable
         Assert.Empty(ws.Changes());
     }
 
+    [Fact]
+    public async Task Deleted_file_is_gone_for_every_tool()
+    {
+        _f.Write("a.txt", "a\n");
+        var ws = _f.Start();
+        ws.Delete("a.txt");
+
+        Assert.Contains("파일이 없습니다", await Call(_txt, "txt_read", ws, new { path = "a.txt" }));
+        Assert.Contains("파일이 없습니다", await Call(_txt, "txt_insert", ws, new { path = "a.txt", after_line = 0, text = "x" }));
+        Assert.Contains("파일이 없습니다", await Call(_txt, "txt_find_replace", ws, new { path = "a.txt", find = "a", replace = "b" }));
+        var only = Assert.Single(ws.Changes());
+        Assert.Equal(Quicklight.Core.Docs.ChangeKind.Deleted, only.Kind);
+        Assert.False(File.Exists(Path.Combine(ws.Sandbox, "files", "a.txt")));
+    }
+
+    [Fact]
+    public async Task Text_the_encoding_cannot_hold_leaves_no_copy_and_no_undo_step()
+    {
+        _f.Write("k.txt", Encoding.GetEncoding(949).GetBytes("가나\n"));
+        var ws = _f.Start();
+
+        var r = await Call(_txt, "txt_insert", ws, new { path = "k.txt", after_line = 1, text = "😀" });
+
+        Assert.Contains("쓸 수 없는 글자", r);
+        Assert.Empty(ws.Changes());
+        Assert.Equal(0, ws.Undo(1));
+        Assert.False(File.Exists(Path.Combine(ws.Sandbox, "files", "k.txt")));
+    }
+
     // ---------- TextFile ----------
 
     [Fact]

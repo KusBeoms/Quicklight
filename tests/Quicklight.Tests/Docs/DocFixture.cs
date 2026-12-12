@@ -26,8 +26,8 @@ public sealed class DocFixture : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(Base, true);
-        Directory.Delete(Outside, true);
+        try { Directory.Delete(Base, true); }
+        finally { Directory.Delete(Outside, true); }
     }
 
     public EditWorkspace Start(string conv = "c1") => Sessions.Start(conv, Root);

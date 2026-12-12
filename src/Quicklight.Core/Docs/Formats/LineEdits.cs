@@ -41,7 +41,7 @@ public static class LineEdits
     public static string ReplaceLines(string text, int from, int to, string replacement)
     {
         var lines = Split(text, out var final);
-        if (lines.Count == 0) throw new ArgumentException("파일이 비어 있어 줄을 바꿀 수 없습니다. 줄을 넣으려면 삽입(after_line 0)을 쓰세요.");
+        if (lines.Count == 0) throw new ArgumentException("파일이 비어 있어 줄을 바꿀 수 없습니다. 줄을 넣으려면 맨 위(0번째 줄 뒤)에 삽입하세요.");
         if (from < 1 || to < from || to > lines.Count) throw new ArgumentException($"줄 번호가 범위를 벗어났습니다: {from}~{to}. 이 파일은 1~{lines.Count}줄입니다.");
         lines.RemoveRange(from - 1, to - from + 1);
         if (replacement.Length > 0) lines.InsertRange(from - 1, ToLines(replacement));

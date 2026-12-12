@@ -52,12 +52,19 @@ public sealed record TextFile(string Text, Encoding Encoding, bool Bom, string N
         return new(text.Replace("\r\n", "\n"), encoding, bom, newLine);
     }
 
+    byte[] Encode()
+    {
+        try { return Encoding.GetBytes(NewLine == "\n" ? Text : Text.Replace("\n", NewLine)); }
+        catch (EncoderFallbackException ex) { throw new InvalidOperationException($"이 파일의 인코딩({Encoding.EncodingName})으로 쓸 수 없는 글자가 있습니다: '{ex.CharUnknown}'. 파일을 바꾸지 않았습니다."); }
+    }
+
+    /// <summary>Throws InvalidOperationException when <see cref="Encoding"/> cannot hold the text (check before touching any file).</summary>
+    public void CheckEncodable() => Encode();
+
     /// <summary>Writes to a temporary file next to <paramref name="path"/> and moves it over, so a crash leaves the old file whole.</summary>
     public void Save(string path)
     {
-        byte[] body;
-        try { body = Encoding.GetBytes(NewLine == "\n" ? Text : Text.Replace("\n", NewLine)); }
-        catch (EncoderFallbackException ex) { throw new InvalidOperationException($"이 파일의 인코딩({Encoding.EncodingName})으로 쓸 수 없는 글자가 있습니다: '{ex.CharUnknown}'. 파일을 바꾸지 않았습니다."); }
+        var body = Encode();
         var preamble = !Bom ? [] : Encoding.CodePage switch { 65001 => new byte[] { 0xEF, 0xBB, 0xBF }, 1200 => [0xFF, 0xFE], 1201 => [0xFE, 0xFF], _ => [] };
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
