@@ -27,5 +27,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <!-- PdfPig (Apache-2.0): compiled against, not shipped. PdfText downloads the same version from settings. -->
     <PackageReference Include="PdfPig" Version="0.1.16" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- 6.2.x 로 고정: 6.3 부터는 라이선스 키를 요구한다. 6.2.x 는 MIT -->
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
   </ItemGroup>
 </Project>
