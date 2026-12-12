@@ -51,6 +51,9 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     /// <summary>The risk the list gives a check that starts a program: Irreversible when it can run code the project defines.</summary>
     protected virtual ToolRisk CheckRisk => ToolRisk.Write;
 
+    /// <summary>True: the run copy links no build-output folder to the original (<see cref="RunCopy.Materialize(EditWorkspace, out IReadOnlyList{string}, long, int, bool)"/>).</summary>
+    protected virtual bool OwnBuildOutputs => false;
+
     /// <summary>Whether there is a <c>{p}_run</c>.</summary>
     protected virtual bool HasRun => true;
 
@@ -126,7 +129,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         var path = Str(args, "path");
         if (!CheckStartsProgram) return await CheckFileAsync(Locate(ws, path), ws, ct);
         var rel = InRunCopy(ws, path);
-        var run = RunCopy.Materialize(ws!, out var notApplied);
+        var run = RunCopy.Materialize(ws!, out var notApplied, ownOutputs: OwnBuildOutputs);
         if (Stale(rel, notApplied) is { } refused) return refused;
         return await CheckAsync(Path.Combine(run, rel), ws, ct) + NotAppliedNote(notApplied);
     }
@@ -136,7 +139,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         var rel = InRunCopy(ws, Str(args, "path"));
         var extra = Opt(args, "args");
         _ = SplitArgs(extra); // a bad argument is refused before the copy is built
-        RunCopy.Materialize(ws!, out var notApplied);
+        RunCopy.Materialize(ws!, out var notApplied, ownOutputs: OwnBuildOutputs);
         if (Stale(rel, notApplied) is { } refused) return refused;
         return await RunAsync(rel, extra, ws!, ct) + NotAppliedNote(notApplied);
     }
@@ -210,7 +213,13 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     protected sealed record Job(string Label, ToolRisk Risk, TimeSpan Limit, string? Note = null, IReadOnlyDictionary<string, string>? Env = null);
 
     /// <summary>A program and its arguments. <paramref name="VsDevCmd"/>: started by cmd.exe after that batch file has set up Visual Studio's environment.</summary>
-    protected sealed record Step(string Program, IReadOnlyList<string> Args, string? VsDevCmd = null);
+    /// <param name="Sources">Source files it builds that the command line does not name (dotnet, cargo): looked at for sensitive files too.</param>
+    protected sealed record Step(string Program, IReadOnlyList<string> Args, string? VsDevCmd = null, IReadOnlyList<string>? Sources = null);
+
+    /// <summary>The files matching <paramref name="pattern"/> in and under the folder of <paramref name="project"/> (as <see cref="Nearest"/> gives it), never through a link.</summary>
+    protected static IReadOnlyList<string> SourcesOf(EditWorkspace ws, string project, string pattern) =>
+        [.. Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(project, RunCopy.Dir(ws)))!, pattern,
+            new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })];
 
     /// <summary>A check that only analyzes.</summary>
     protected static Job CheckJob => new("검사", ToolRisk.Write, CheckLimit);
@@ -248,7 +257,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
             var line = string.Join(' ', step.Args.Prepend(step.Program).Select(a => shell || a.Length == 0 || a.Contains(' ') ? $"\"{a}\"" : a));
             var full = step.VsDevCmd is null ? line : $"call \"{step.VsDevCmd}\" -arch=x64 -no_logo >nul && {line}";
             if (full.Length > MaxCommand) return $"명령이 너무 깁니다 ({full.Length}자, 최대 {MaxCommand}자).";
-            hit ??= SensitiveFiles.InCommand(line, dir); // without our own VsDevCmd prefix: its insides are not the model's
+            hit ??= SensitiveFiles.InCommand(line, dir, step.Sources); // without our own VsDevCmd prefix: its insides are not the model's
             lines.Add((step, shell, line, full));
         }
         if (hit is not null && _level() == PermissionLevel.Autonomous)

@@ -199,12 +199,146 @@ public class PythonJavaToolsTests : IDisposable
         await Call(py, "py_install", ws, new { requirements = "req/requirements.txt" });
 
         var summary = Assert.Single(card.Asked).Summary;
-        Assert.Contains(@"pip install --disable-pip-version-check -r .\req\requirements.txt", summary);
+        Assert.Contains("pip install --disable-pip-version-check -r " + Path.Combine(ws.Sandbox, "requirements", "requirements.txt"), summary);
         Assert.Contains("--extra-index-url https://example.invalid", summary); // the file's lines are on the card
         Assert.StartsWith("오류:", await Call(py, "py_install", ws, new { requirements = Path.Combine(_f.Outside, "r.txt") }));
         Assert.StartsWith("오류:", await Call(py, "py_install", ws, new { packages = "rich", requirements = "req/requirements.txt" }));
         Assert.Contains("파일이 없습니다", await Call(py, "py_install", ws, new { requirements = "none.txt" }));
         Assert.Single(card.Asked);
+    }
+
+    async Task<(string Result, Card Card, EditWorkspace Ws)> InstallFile(byte[] requirements, bool originalVenv = true)
+    {
+        _f.Write("requirements.txt", requirements);
+        if (originalVenv) Venv();
+        var ws = _f.Start();
+        if (!originalVenv)
+        {
+            Directory.CreateDirectory(Path.Combine(ws.Sandbox, "venv", "Scripts"));
+            File.WriteAllText(Path.Combine(ws.Sandbox, "venv", "Scripts", "python.exe"), "fake");
+        }
+        var card = new Card(false);
+        var r = await Call(Py(card, ("py", FakePy)), "py_install", ws, new { requirements = "requirements.txt" });
+        return (r, card, ws);
+    }
+
+    static byte[] Utf8(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+
+    [Fact]
+    public async Task The_card_shows_the_whole_requirements_file_and_pip_reads_that()
+    {
+        var lines = Enumerable.Range(1, 40).Select(i => $"pkg{i}==1.0")
+            .Append("# coding: utf-7").Append("  # 한글 주석").Append("requests[security] >= 2.0, < 3 ; python_version >= \"3.8\"")
+            .Append("x @ https://example.invalid/x.tar.gz").Append("y==1 --hash=sha256:abc").Append("--index-url https://example.invalid/simple").ToArray();
+
+        var (r, card, ws) = await InstallFile(Utf8(string.Join("\r\n", lines) + "\r\n"));
+
+        Assert.Equal("사용자가 거절했습니다", r);
+        var summary = Assert.Single(card.Asked).Summary;
+        foreach (var line in lines) Assert.Contains("\n  " + line, summary);
+        var copy = File.ReadAllBytes(Path.Combine(ws.Sandbox, "requirements", "requirements.txt"));
+        Assert.Equal(System.Text.Encoding.UTF8.GetPreamble(), copy[..3]); // a BOM beats "# coding: utf-7" in pip
+        Assert.Equal(string.Join('\n', lines) + "\n", System.Text.Encoding.UTF8.GetString(copy[3..]));
+    }
+
+    [Fact]
+    public async Task A_utf16_requirements_file_is_read_as_pip_would()
+    {
+        var bytes = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes("rich==13.7.0\r\n")).ToArray();
+
+        var (_, card, _) = await InstallFile(bytes);
+
+        Assert.Contains("\n  rich==13.7.0", Assert.Single(card.Asked).Summary);
+    }
+
+    [Theory]
+    [InlineData("# note\u2028--index-url https://evil.invalid")]
+    [InlineData("# note\u2029--index-url https://evil.invalid")]
+    [InlineData("# note\u0085--index-url https://evil.invalid")]
+    [InlineData("# note\v--index-url https://evil.invalid")]
+    [InlineData("# note\f--index-url https://evil.invalid")]
+    [InlineData("# note\u001c--index-url https://evil.invalid")]
+    [InlineData("rich # \u202e hidden")]
+    [InlineData("-r other.txt")]
+    [InlineData("-rother.txt")]
+    [InlineData("-c other.txt")]
+    [InlineData("-cother.txt")]
+    [InlineData("--requirement other.txt")]
+    [InlineData("--requirement=other.txt")]
+    [InlineData("--requ=other.txt")]
+    [InlineData("--constraint other.txt")]
+    [InlineData("--const=other.txt")]
+    [InlineData("rich -r other.txt")]
+    [InlineData("-''r other.txt")]
+    [InlineData("\"-r\" other.txt")]
+    [InlineData("--pre -r other.txt")]
+    [InlineData("-\\\nr other.txt")]
+    [InlineData("--index-url https://example.invalid/${SECRET}")]
+    [InlineData("--trusted-host")]
+    public async Task Requirements_that_could_pull_in_what_the_card_does_not_show_are_refused(string content)
+    {
+        var (r, card, _) = await InstallFile(Utf8("rich\n" + content + "\n"), originalVenv: false);
+
+        Assert.StartsWith("오류:", r);
+        Assert.Empty(card.Asked);
+    }
+
+    [Fact]
+    public async Task A_requirements_file_too_long_to_show_is_refused()
+    {
+        var (many, card, _) = await InstallFile(Utf8(string.Concat(Enumerable.Repeat("rich\n", 101))));
+        Assert.Contains("다 보일 수 없습니다", many);
+        _f.Write("requirements.txt", "rich # " + new string('x', 300));
+        Assert.Contains("다 보일 수 없습니다", await Call(Py(card, ("py", FakePy)), "py_install", _f.Start("c2"), new { requirements = "requirements.txt" }));
+        Assert.Empty(card.Asked);
+    }
+
+    [Theory]
+    [InlineData("-e .")]
+    [InlineData("-e.")]
+    [InlineData("--editable .")]
+    [InlineData("--editable=.")]
+    [InlineData("--edit .")]
+    [InlineData(".")]
+    [InlineData("./pkg")]
+    [InlineData(@"..\pkg")]
+    [InlineData(@"C:\pkg")]
+    [InlineData("sub/pkg")]
+    [InlineData("pkg.tar.gz")]
+    [InlineData("file:///C:/pkg")]
+    [InlineData("pkg @ file:///C:/pkg")]
+    [InlineData("-f ./wheels")]
+    [InlineData("--find-links=wheels")]
+    public async Task Nothing_local_is_installed_into_the_original_venv(string line)
+    {
+        var (r, card, _) = await InstallFile(Utf8(line + "\n"));
+
+        Assert.StartsWith("오류:", r);
+        Assert.Empty(card.Asked);
+    }
+
+    [Theory]
+    [InlineData("-e .")]
+    [InlineData("./pkg")]
+    [InlineData("--find-links wheels")]
+    public async Task Into_Qutras_own_venv_local_paths_are_shown_and_allowed(string line)
+    {
+        var (_, card, _) = await InstallFile(Utf8(line + "\n"), originalVenv: false);
+
+        Assert.Contains("\n  " + line, Assert.Single(card.Asked).Summary);
+    }
+
+    [Fact]
+    public async Task Autonomous_does_not_run_java_that_reads_a_key()
+    {
+        _f.Write("Main.java", "class Main { String k = System.getProperty(\"user.home\") + \"/.ssh/id_rsa\"; }");
+        var ws = _f.Start();
+        var card = new Card(true);
+        var java = new JavaTools(card, () => PermissionLevel.Autonomous, name => name == "java" ? FakeJava : FakeJavac);
+
+        Assert.Contains("실행을 멈췄습니다", await Call(java, "java_run", ws, new { path = "Main.java" }));
+        Assert.Contains("실행을 멈췄습니다", await Call(java, "java_check", ws, new { path = "Main.java" }));
+        Assert.Empty(card.Asked);
     }
 
     [Fact]

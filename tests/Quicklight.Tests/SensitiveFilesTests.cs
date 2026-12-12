@@ -79,4 +79,46 @@ public class SensitiveFilesTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Theory]
+    [InlineData("Main.java", "Files.readString(Path.of(\"/home/x/.ssh/id_rsa\"));")]
+    [InlineData("a.c", "#include \"../.ssh/id_rsa\"")]
+    [InlineData("a.h", "#include </users/x/.ssh/id_rsa>")]
+    [InlineData("a.cpp", "std::ifstream f(\"server.pem\");")]
+    [InlineData("a.cc", "fopen(\"prod.env\", \"r\");")]
+    [InlineData("a.cxx", "system(\"type server.key\");")]
+    [InlineData("a.rs", "fn f<'a>(x: &'a str) { include_str!(\"../.env\"); }")]
+    [InlineData("a.cs", "File.ReadAllText(\"secrets.json\");")]
+    [InlineData("a.ts", "readFileSync('.env')")]
+    [InlineData("a.tsx", "fs.readFileSync(`${home}/.aws/credentials`)")]
+    [InlineData("a.mjs", "readFileSync('id_rsa')")]
+    public void A_source_that_names_a_sensitive_file_is_caught(string file, string code)
+    {
+        var dir = Directory.CreateTempSubdirectory("ql-sens-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, file), code);
+            Assert.NotNull(SensitiveFiles.InCommand($"run .\\{file}", dir));
+            Assert.NotNull(SensitiveFiles.InCommand("cargo run", dir, [Path.Combine(dir, file)]));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("a.rs", "use std::env;\nfn main() { let e = std::env::var(\"TOKEN\"); let c = cfg.env;\n Command::new(\"x\")\n    .env(\"A\", \"b\"); }")]
+    [InlineData("b.rs", "struct S<'a> { k: &'a str } fn f<'a>(credentials, self.key, x: &'a str) {}")]
+    [InlineData("a.cs", "var credentials = cfg.env; foreach (var kv in d) Use(kv.Key, e.Key, Sort.asc, this.token);")]
+    [InlineData("A.java", "String k = entry.key; var secret = opts.env; Object credentials = null; char c = 'x';")]
+    [InlineData("a.cpp", "auto v = node.key; std::getenv(\"API_KEY\"); int id_rsa = 0;")]
+    [InlineData("a.ts", "const a = import.meta.env; const b = obj.key; let credentials = process.env.TOKEN;")]
+    public void Ordinary_code_is_not_taken_for_a_sensitive_file(string file, string code)
+    {
+        var dir = Directory.CreateTempSubdirectory("ql-sens-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, file), code);
+            Assert.Null(SensitiveFiles.InCommand($"run .\\{file}", dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

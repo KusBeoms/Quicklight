@@ -46,6 +46,24 @@ public class CodeToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Ts_check_runs_the_projects_tsc_so_it_asks_like_a_run()
+    {
+        _f.Write("a.ts", "1");
+        _f.Write(@"node_modules\.bin\tsc.cmd", "");
+        var ws = _f.Start();
+        var card = new Card(false);
+        var ts = new TypeScriptTools(card, () => PermissionLevel.Auto, Only(new() { ["npx"] = EchoCmd() }));
+
+        Assert.Equal((ToolRisk.Irreversible, true), ts.Tools.Where(t => t.Name == "ts_check").Select(t => (t.Risk, t.AsksItself)).Single());
+        Assert.Equal("사용자가 거절했습니다", await Call(ts, "ts_check", ws, new { path = "a.ts" }));
+
+        var asked = Assert.Single(card.Asked);
+        Assert.Equal(ToolRisk.Irreversible, asked.Risk);
+        Assert.True(Permission.NeedsConsent(PermissionLevel.Auto, asked.Risk, asked.Sensitive)); // the gate shows the card at Auto
+        Assert.Contains("node_modules", asked.Summary);
+    }
+
+    [Fact]
     public async Task Line_tools_behave_like_txt()
     {
         _f.Write("a.js", "let a = 1;\r\nlet b = 2;\r\n");
@@ -215,7 +233,7 @@ public class CodeToolsTests : IDisposable
         Assert.Contains("종료 코드 0", r);
         Assert.Contains("ARGS \"--no-install\" \"tsc\" \"--noEmit\" \"-p\" \".\"", r);
         Assert.Contains("CWD " + RunCopy.Dir(ws), r);
-        Assert.Equal(ToolRisk.Write, Assert.Single(card.Asked).Risk);
+        Assert.Equal(ToolRisk.Irreversible, Assert.Single(card.Asked).Risk);
     }
 
     [Fact]

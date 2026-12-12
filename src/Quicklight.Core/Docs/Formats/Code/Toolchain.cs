@@ -48,13 +48,20 @@ public static class Toolchain
         };
     }
 
-    /// <summary>The newest Visual Studio's VsDevCmd.bat (vswhere -latest -find Common7\Tools\VsDevCmd.bat), or null without one.</summary>
-    public static string? VsDevCmd()
+    /// <summary>
+    /// VsDevCmd.bat of the newest Visual Studio or Build Tools that has the C++ compiler, or null without one (then clang and
+    /// gcc are looked for).
+    /// </summary>
+    public static string? VsDevCmd() =>
+        VsDevCmd(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe"));
+
+    /// <summary>-products *: Build Tools too (not only the IDE); -requires: an install without cl (.NET only) is not picked.</summary>
+    internal static string? VsDevCmd(string vswhere)
     {
-        var vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
         if (!File.Exists(vswhere)) return null;
         // On the pool: a caller on a UI thread must not wait on a continuation that needs that thread.
-        var r = Task.Run(() => ProcessRunner.RunAsync(vswhere, ["-latest", "-find", @"Common7\Tools\VsDevCmd.bat"], Path.GetDirectoryName(vswhere)!, TimeSpan.FromSeconds(15), default)).GetAwaiter().GetResult();
+        var r = Task.Run(() => ProcessRunner.RunAsync(vswhere,
+            ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-find", @"Common7\Tools\VsDevCmd.bat"], Path.GetDirectoryName(vswhere)!, TimeSpan.FromSeconds(15), default)).GetAwaiter().GetResult();
         var line = r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
         return r.ExitCode == 0 && line is not null && Path.IsPathFullyQualified(line) && File.Exists(line) ? line : null;
     }

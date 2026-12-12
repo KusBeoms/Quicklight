@@ -15,7 +15,10 @@ public class TypeScriptTools(IConsent? consent = null, Func<PermissionLevel>? le
 
     public override IReadOnlyList<DocFormat> Formats => Ts;
 
-    protected override string CheckDescription => "Type-checks TypeScript without running it (tsc --noEmit: the whole project when there is a tsconfig.json at the top of the folder, else this file).";
+    /// <summary>The tsc that runs is the project's own node_modules\.bin\tsc.cmd: a program of the folder, so a check asks like a run.</summary>
+    protected override ToolRisk CheckRisk => ToolRisk.Irreversible;
+
+    protected override string CheckDescription => "Type-checks TypeScript with the project's tsc (tsc --noEmit: the whole project when there is a tsconfig.json at the top of the folder, else this file).";
 
     protected override string RunDescription => "Runs a TypeScript file with tsx (npx --no-install tsx file args).";
 
@@ -28,7 +31,8 @@ public class TypeScriptTools(IConsent? consent = null, Func<PermissionLevel>? le
         string[] args = File.Exists(Path.Combine(run, "tsconfig.json"))
             ? ["--no-install", "tsc", "--noEmit", "-p", "."]
             : ["--no-install", "tsc", "--noEmit", Local(ws!, fullPath)];
-        return ExecuteAsync(npx, args, ws!, runsCode: false, ct);
+        var job = BuildCheckJob with { Note = "타입 검사는 프로젝트의 node_modules 에 든 프로그램(tsc)을 실행합니다. 그 프로그램은 컴퓨터의 다른 파일에도 접근할 수 있습니다." };
+        return ExecuteAsync(ws!, job, ct, new Step(npx, args));
     }
 
     protected override Task<string> RunAsync(string rel, string? args, EditWorkspace ws, CancellationToken ct)

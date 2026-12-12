@@ -35,7 +35,7 @@ public class RustTools(IConsent? consent = null, Func<PermissionLevel>? level = 
     protected override async Task<string> CheckAsync(string fullPath, EditWorkspace? ws, CancellationToken ct)
     {
         if (Nearest(ws!, fullPath, "Cargo.toml") is { } manifest)
-            return await Cargo(ws!, BuildCheckJob, ["check", "--offline", "--manifest-path", manifest], ct);
+            return await Cargo(ws!, BuildCheckJob, manifest, fullPath, ["check", "--offline", "--manifest-path", manifest], ct);
         if (Find("rustc") is not { } rustc) return NoRust;
         // A rust-toolchain file can name a toolchain inside the folder, whose rustc would then be what runs.
         var job = Nearest(ws!, fullPath, "rust-toolchain", "rust-toolchain.toml") is null ? CheckJob : BuildCheckJob;
@@ -50,7 +50,7 @@ public class RustTools(IConsent? consent = null, Func<PermissionLevel>? level = 
         var rest = SplitArgs(args);
         var run = RunCopy.Dir(ws);
         if (Nearest(ws, Path.Combine(run, rel), "Cargo.toml") is { } manifest)
-            return await Cargo(ws, RunJob, ["run", "--offline", "--manifest-path", manifest, "--", .. rest], ct);
+            return await Cargo(ws, RunJob, manifest, Path.Combine(run, rel), ["run", "--offline", "--manifest-path", manifest, "--", .. rest], ct);
         if (Find("rustc") is not { } rustc) return NoRust;
         var exe = Path.Combine(Directory.CreateDirectory(Path.Combine(run, Build)).FullName, "main.exe");
         File.Delete(exe); // one the folder brought along is never run as this compile's program
@@ -61,11 +61,11 @@ public class RustTools(IConsent? consent = null, Func<PermissionLevel>? level = 
 
     static readonly string[] Rustc = ["--edition", "2021", "--error-format", "short", "--crate-name", "main"];
 
-    async Task<string> Cargo(EditWorkspace ws, Job job, IReadOnlyList<string> args, CancellationToken ct)
+    async Task<string> Cargo(EditWorkspace ws, Job job, string manifest, string fullPath, IReadOnlyList<string> args, CancellationToken ct)
     {
         if (Find("cargo") is not { } cargo) return NoRust;
         Touch(RunCopy.Dir(ws));
-        var result = await ExecuteAsync(ws, job with { Env = Env(ws) }, ct, new Step(cargo, args));
+        var result = await ExecuteAsync(ws, job with { Env = Env(ws) }, ct, new Step(cargo, args, Sources: [fullPath, .. SourcesOf(ws, manifest, "*.rs")]));
         result = CodeDiagnostics.Tidy(result, RunCopy.Dir(ws));
         return result.Contains("--offline", StringComparison.Ordinal) && result.Contains("error:", StringComparison.Ordinal) ? result + Offline : result;
     }

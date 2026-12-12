@@ -111,6 +111,80 @@ public class CSharpRustToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_dotnet_build_writes_into_no_folder_of_the_original()
+    {
+        var originals = new[] { @"p\bin\custom\app.dll", @"p\obj\x.txt", @"p\build\Own.props", @"p\dist\d.txt", @"bin\root.txt" };
+        foreach (var f in originals) _f.Write(f, "original");
+        _f.Write(@"p\p.csproj", "<Project/>");
+        _f.Write(@"p\Program.cs", "x");
+        var ws = _f.Start();
+        // What a project's own OutputPath, OutDir or IntermediateOutputPath would do: write under these names, whatever we ask.
+        var dotnet = Cmd("dotnet.cmd", "for %%D in (p\\bin\\custom p\\obj p\\build p\\dist bin) do (mkdir %%D 2>nul & echo built> %%D\\app.dll & echo built> %%D\\x.txt)",
+            "type p\\build\\Own.props");
+
+        var r = await Call(Cs(new Card(true), dotnet), "cs_check", ws, new { path = @"p\Program.cs" });
+
+        Assert.Contains("original", r); // what the project reads from build\ is there
+        foreach (var f in originals) Assert.Equal("original", File.ReadAllText(Path.Combine(_f.Root, f)));
+        Assert.Equal(originals.Length + 2, Directory.GetFiles(_f.Root, "*", SearchOption.AllDirectories).Length);
+
+        // the next ordinary run copy links them again, and takes the build's files with it
+        var run = RunCopy.Materialize(ws);
+        Assert.True(new DirectoryInfo(Path.Combine(run, @"p\bin")).Attributes.HasFlag(FileAttributes.ReparsePoint));
+        foreach (var f in originals) Assert.Equal("original", File.ReadAllText(Path.Combine(_f.Root, f)));
+    }
+
+    [Fact]
+    public void A_copy_with_its_own_outputs_skips_cargos_target_and_copies_another_one()
+    {
+        _f.Write(@"rust\target\CACHEDIR.TAG", "x");
+        _f.Write(@"Models\target\A.cs", "class A {}");
+        _f.Write(@"node_modules\a.js", "1");
+        var ws = _f.Start();
+        RunCopy.Materialize(ws);
+
+        var run = RunCopy.Materialize(ws, out _, ownOutputs: true);
+
+        Assert.False(Directory.Exists(Path.Combine(run, @"rust\target")));
+        Assert.False(new DirectoryInfo(Path.Combine(run, @"Models\target")).Attributes.HasFlag(FileAttributes.ReparsePoint));
+        Assert.True(File.Exists(Path.Combine(run, @"Models\target\A.cs")));
+        Assert.True(new DirectoryInfo(Path.Combine(run, "node_modules")).Attributes.HasFlag(FileAttributes.ReparsePoint));
+        Assert.True(File.Exists(Path.Combine(_f.Root, @"rust\target\CACHEDIR.TAG")));
+    }
+
+    [Fact]
+    public async Task Sources_the_command_does_not_name_are_looked_at_for_sensitive_files()
+    {
+        _f.Write("p.csproj", "<Project/>");
+        _f.Write("A.cs", "class A {}");
+        _f.Write("Program.cs", "File.ReadAllText(@\"C:\\Users\\x\\.ssh\\id_rsa\");");
+        _f.Write(@"r\Cargo.toml", "[package]");
+        _f.Write(@"r\src\lib.rs", "pub fn a() {}");
+        _f.Write(@"r\src\main.rs", "fn main() { std::fs::read(\"~/.aws/credentials\"); }");
+        var ws = _f.Start();
+        var card = new Card(true);
+        var cs = new CSharpTools(card, () => PermissionLevel.Autonomous, _ => @"C:\x\dotnet.exe");
+        var rs = new RustTools(card, () => PermissionLevel.Autonomous, _ => @"C:\x\cargo.exe");
+
+        foreach (var tool in new[] { "cs_check", "cs_run" })
+            Assert.Contains("실행을 멈췄습니다", await Call(cs, tool, ws, new { path = "A.cs" }));
+        foreach (var tool in new[] { "rs_check", "rs_run" })
+            Assert.Contains("실행을 멈췄습니다", await Call(rs, tool, ws, new { path = @"r\src\lib.rs" }));
+        Assert.Empty(card.Asked);
+    }
+
+    [Fact]
+    public async Task Vswhere_is_asked_for_any_product_with_the_cpp_compiler()
+    {
+        var found = Cmd("VsDevCmd.bat", "rem");
+        var asked = Path.Combine(_f.Base, "asked.txt");
+        var vswhere = Cmd("vswhere.cmd", $"echo %*> \"{asked}\"", $"echo {found}");
+
+        Assert.Equal(found, await Task.Run(() => Toolchain.VsDevCmd(vswhere)));
+        Assert.Contains("-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find", File.ReadAllText(asked));
+    }
+
+    [Fact]
     public async Task Rust_uses_cargo_when_present()
     {
         _f.Write(@"app\Cargo.toml", "[package]");

@@ -5,7 +5,8 @@ namespace Quicklight.Core.Docs.Formats.Code;
 /// <summary>
 /// C# (.cs): cs_check = <c>dotnet build &lt;csproj&gt; --nologo -v q</c>, cs_run = <c>dotnet run --project &lt;csproj&gt; -- args</c>,
 /// with the nearest .csproj at or above the file. Both run what the project says (MSBuild targets), so both are Irreversible.
-/// bin and obj of the run copy are the original's (junctions): the output goes to <c>sandbox\artifacts</c> instead. The
+/// The run copy of a C# build links no output folder to the original (a project's own OutputPath, OutDir … beat any option),
+/// and the output is asked to go to <c>sandbox\artifacts</c>. The
 /// ArtifactsPath variable goes with the option: dotnet run (SDK 8) looks for the program to start without the option, and
 /// would start the original's old bin\….exe.
 /// Restore is given an empty folder as its only source, so it takes what the computer already has and downloads nothing.
@@ -23,6 +24,8 @@ public class CSharpTools(IConsent? consent = null, Func<PermissionLevel>? level 
     public override IReadOnlyList<DocFormat> Formats => Cs;
 
     protected override ToolRisk CheckRisk => ToolRisk.Irreversible;
+
+    protected override bool OwnBuildOutputs => true;
 
     protected override string CheckDescription => "Builds the C# project the file belongs to (dotnet build) to report errors. Building runs code the project defines.";
 
@@ -46,7 +49,7 @@ public class CSharpTools(IConsent? consent = null, Func<PermissionLevel>? level 
         RunCopy.RemoveTree(output);
         var offline = Directory.CreateDirectory(Path.Combine(ws.Sandbox, "nuget-offline")).FullName;
         var result = await ExecuteAsync(ws, job with { Env = new Dictionary<string, string> { ["ArtifactsPath"] = output, ["RestoreSources"] = offline } }, ct,
-            new Step(dotnet, args(project, output)));
+            new Step(dotnet, args(project, output), Sources: [fullPath, .. SourcesOf(ws, project, "*.cs")]));
         result = CodeDiagnostics.Tidy(result, RunCopy.Dir(ws));
         return result.Contains("error NU110", StringComparison.Ordinal) ? result + NoPackage : result;
     }

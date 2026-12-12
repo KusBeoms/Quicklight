@@ -31,17 +31,22 @@ public static class RunCopy
     public static string Materialize(EditWorkspace ws, long maxBytes = 300_000_000, int maxFiles = 20_000) => Materialize(ws, out _, maxBytes, maxFiles);
 
     /// <inheritdoc cref="Materialize(EditWorkspace, long, int)"/>
+    /// <param name="ownOutputs">
+    /// For a build whose project file says where its output goes (MSBuild): no folder a build writes into is a link to the
+    /// original. <c>bin</c>, <c>obj</c> and cargo's <c>target</c> are left out (the build makes its own), <c>build</c>,
+    /// <c>dist</c> and any other <c>target</c> are copied, since a project may keep files it reads there.
+    /// </param>
     /// <param name="notApplied">
     /// Changes the copy does not show because they lie in a junctioned folder (dist\cli.js edited, deleted or moved): putting
     /// them in would write the original through the link. There the copy shows the original instead; tell the model.
     /// </param>
-    public static string Materialize(EditWorkspace ws, out IReadOnlyList<string> notApplied, long maxBytes = 300_000_000, int maxFiles = 20_000)
+    public static string Materialize(EditWorkspace ws, out IReadOnlyList<string> notApplied, long maxBytes = 300_000_000, int maxFiles = 20_000, bool ownOutputs = false)
     {
         lock (Gate)
         {
             var run = Dir(ws);
             if (SafePaths.Under(run, ws.Root)) throw new InvalidOperationException("실행 사본이 작업 폴더 안에 생길 수 없습니다.");
-            var (files, links, skipped) = Plan(ws, maxBytes, maxFiles);
+            var (files, links, skipped) = Plan(ws, maxBytes, maxFiles, ownOutputs);
             Sync(run, files, links);
             notApplied = skipped;
             return run;
@@ -50,7 +55,7 @@ public static class RunCopy
 
     // ---------- what the copy should hold ----------
 
-    static (Dictionary<string, FileInfo> Files, Dictionary<string, string> Links, List<string> Skipped) Plan(EditWorkspace ws, long maxBytes, int maxFiles)
+    static (Dictionary<string, FileInfo> Files, Dictionary<string, string> Links, List<string> Skipped) Plan(EditWorkspace ws, long maxBytes, int maxFiles, bool ownOutputs)
     {
         var changes = ws.Changes();
         var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -75,7 +80,9 @@ public static class RunCopy
                 if (info is DirectoryInfo d)
                 {
                     // "env" is a common folder name: linked like .venv only when it is a virtual environment.
-                    if (!Linked.Contains(d.Name) && !(d.Name.Equals("env", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(d.FullName, "pyvenv.cfg")))) stack.Push(r);
+                    if (ownOutputs && IsOutput(d)) continue;
+                    if (!Linked.Contains(d.Name) && !(d.Name.Equals("env", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(d.FullName, "pyvenv.cfg")))
+                        || ownOutputs && Copied.Contains(d.Name)) stack.Push(r);
                     else if (SafePaths.Under(d.FullName, ws.Root)) links[r] = d.FullName;
                     continue;
                 }
@@ -95,6 +102,14 @@ public static class RunCopy
         if (files.Count > maxFiles || files.Values.Sum(f => f.Length) > maxBytes) throw new InvalidOperationException(TooBig);
         return (files, links, skipped);
     }
+
+    /// <summary>Linked folders a build may also write into but may read the project's own files from.</summary>
+    static readonly HashSet<string> Copied = new(StringComparer.OrdinalIgnoreCase) { "build", "dist", "target" };
+
+    /// <summary>Only build output, by its name (.NET's bin and obj) or by cargo's mark in it.</summary>
+    static bool IsOutput(DirectoryInfo d) =>
+        d.Name.Equals("bin", StringComparison.OrdinalIgnoreCase) || d.Name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+        || d.Name.Equals("target", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(d.FullName, "CACHEDIR.TAG"));
 
     // ---------- making the copy so ----------
 

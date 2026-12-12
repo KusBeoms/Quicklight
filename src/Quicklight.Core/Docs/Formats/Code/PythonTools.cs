@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Quicklight.Core.Ai;
@@ -16,7 +17,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
 {
     public const string NoPython = "Python 이 설치되어 있지 않습니다. https://www.python.org 에서 설치한 뒤 다시 시도하세요.";
     const string NoVenv = "가상 환경(venv)이 없어 설치하지 않았습니다. 컴퓨터의 Python 에는 설치하지 않습니다. 먼저 py_venv_create 로 만드세요.";
-    const int MaxPackages = 30, MaxShownRequirements = 20;
+    const int MaxPackages = 30;
     static readonly TimeSpan CreateLimit = TimeSpan.FromSeconds(120), InstallLimit = TimeSpan.FromSeconds(300);
     static readonly string[] VenvNames = [".venv", "venv", "env"];
     static readonly string[] ProjectFiles = ["pyproject.toml", "requirements.txt"];
@@ -113,6 +114,83 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         return File.Exists(Interpreter(Made(ws))) ? (Made(ws), Interpreter(Made(ws))) : null;
     }
 
+    // ---------- requirements ----------
+
+    const int MaxRequirementLines = 100, MaxRequirementLine = 300;
+    /// <summary>Where Python's splitlines (pip) ends a line and .NET's does not: a "comment" could hide an option after one.</summary>
+    static readonly char[] OtherLineBreaks = ['\v', '\f', '\u001c', '\u001d', '\u001e', '\u0085', '\u2028', '\u2029'];
+    static readonly Regex Comment = new(@"(^|\s+)#.*$", RegexOptions.CultureInvariant);
+
+    const string Named = @"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?(\s*\[[A-Za-z0-9._\s,-]*\])?";
+    const string Clause = @"(===?|!=|<=|>=|~=|<|>)\s*[A-Za-z0-9.*+!_-]+";
+    static readonly Regex ByName = new($@"^{Named}(\s*{Clause}(\s*,\s*{Clause})*)?(\s*;.*)?\z", RegexOptions.CultureInvariant);
+    static readonly Regex FromAddress = new($@"^({Named}\s*@\s*)?(git\+)?https?://\S+(\s+;.*)?\z", RegexOptions.CultureInvariant);
+
+    /// <summary>The options a line may carry, by their exact names (pip also takes abbreviations of them: those are refused).</summary>
+    static readonly string[] ValueOptions = ["-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--trusted-host", "--only-binary", "--no-binary", "--hash"];
+    static readonly string[] Switches = ["--no-index", "--pre", "--prefer-binary", "--require-hashes"];
+    static readonly string[] AddressOptions = ["-i", "--index-url", "--extra-index-url", "-f", "--find-links"];
+
+    /// <summary>
+    /// The whole requirements file as its lines, when all of it can be shown on the card and pip reads nothing else into it:
+    /// else ArgumentException. Into the original venv nothing from a local path (an editable one would point into the run copy,
+    /// which is deleted with the sandbox).
+    /// </summary>
+    static string[] RequirementLines(string path, bool intoOriginal)
+    {
+        var tooMuch = $"requirements 파일이 너무 커서 카드에 다 보일 수 없습니다 (최대 {MaxRequirementLines}줄, 한 줄 {MaxRequirementLine}자).";
+        if (new FileInfo(path).Length > 4 * MaxRequirementLines * MaxRequirementLine) throw new ArgumentException(tooMuch);
+        string text;
+        try
+        {
+            using var reader = new StreamReader(path, new UTF8Encoding(false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: true);
+            text = reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException) { throw new ArgumentException("requirements 파일은 UTF-8 로 저장해야 합니다."); }
+        if (text.IndexOfAny(OtherLineBreaks) >= 0) throw new ArgumentException("requirements 파일에 보통이 아닌 줄 바꿈 글자(U+2028 등)가 있어 설치하지 않습니다.");
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
+        if (lines.Length > MaxRequirementLines || lines.Any(l => l.Length > MaxRequirementLine)) throw new ArgumentException(tooMuch);
+        for (int i = 0; i < lines.Length; i++)
+            if (WhyRefused(lines[i], intoOriginal) is { } why)
+                throw new ArgumentException($"requirements {i + 1}째 줄은 설치할 수 없습니다 ({why}): {AgentDesktopTools.Clean(lines[i], 100)}");
+        return lines;
+    }
+
+    static string? WhyRefused(string line, bool intoOriginal)
+    {
+        if (AgentDesktopTools.Clean(line, MaxRequirementLine) != line.Replace('\t', ' ')) return "보이지 않는 글자가 있음";
+        if (line.EndsWith('\\')) return "줄 끝의 \\ 로 잇는 줄은 쓸 수 없음";
+        var code = Comment.Replace(line, "").Trim();
+        if (code.Length == 0) return null;
+        if (code.Any(c => c != '\t' && c is < ' ' or > '~')) return "주석 밖에는 영문자와 기호만 쓸 수 있음";
+        if (code.Contains("${", StringComparison.Ordinal)) return "환경 변수는 쓸 수 없음";
+        // As pip splits a line: the requirement is what comes before the first word starting with '-', the rest are options.
+        var words = code.Split(' ');
+        var first = Array.FindIndex(words, w => w.StartsWith('-'));
+        var requirement = string.Join(' ', first < 0 ? words : words[..first]).Trim();
+        if (requirement.StartsWith('"') || requirement.StartsWith('\'')) return "따옴표로 시작하는 줄은 쓸 수 없음";
+        if (requirement.Length > 0 && intoOriginal && !FromAddress.IsMatch(requirement) && !(ByName.IsMatch(requirement) && !Archive.IsMatch(requirement)))
+            return "원본 가상 환경에는 패키지 이름과 http(s) 주소만 설치함 (로컬 경로 안 됨)";
+        if (first < 0) return null;
+        var options = words[first..].Where(w => w.Length > 0).ToList();
+        if (options.Any(o => o.IndexOfAny(['"', '\'', '\\']) >= 0)) return "옵션에는 따옴표와 \\ 를 쓸 수 없음";
+        for (int i = 0; i < options.Count; i++)
+        {
+            var equals = options[i].StartsWith("--", StringComparison.Ordinal) ? options[i].IndexOf('=') : -1;
+            var name = equals < 0 ? options[i] : options[i][..equals];
+            if (equals < 0 && Switches.Contains(name)) continue;
+            bool editable = name is "-e" or "--editable";
+            if (editable && intoOriginal) return "원본 가상 환경에는 편집 가능(-e) 설치를 하지 않음";
+            if (!editable && !ValueOptions.Contains(name)) return "-r, -c 를 비롯해 허용하지 않는 옵션";
+            var value = equals >= 0 ? options[i][(equals + 1)..] : ++i < options.Count ? options[i] : "";
+            if (value.Length == 0 || value.StartsWith('-')) return "옵션의 값이 없음";
+            if (intoOriginal && AddressOptions.Contains(name)
+                && !value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return "원본 가상 환경에는 로컬 경로를 쓰지 않음";
+        }
+        return null;
+    }
+
     async Task<string> CreateVenv(EditWorkspace? ws, CancellationToken ct)
     {
         if (ws is null) return "가상 환경 만들기는 " + NoWorkspace;
@@ -133,6 +211,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         var requirements = Opt(args, "requirements");
         if (packages is null == requirements is null) throw new ArgumentException("packages 와 requirements 중 하나만 주세요.");
 
+        var own = Own(ws);
         string[] what;
         string? shown = null;
         if (packages is not null)
@@ -148,13 +227,14 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
             var rel = InRunCopy(ws, requirements!);
             var run = RunCopy.Materialize(ws, out var notApplied);
             if (Stale(rel, notApplied) is { } refused) return refused;
-            what = ["-r", ".\\" + rel];
-            var lines = File.ReadLines(Path.Combine(run, rel)).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).Take(MaxShownRequirements + 1).ToList();
-            shown = "requirements 내용:\n" + string.Join('\n', lines.Take(MaxShownRequirements).Select(l => "  " + AgentDesktopTools.Clean(l, 200)))
-                + (lines.Count > MaxShownRequirements ? "\n  … (더 있음)" : "");
+            var lines = RequirementLines(Path.Combine(run, rel), intoOriginal: own is not null);
+            // pip is given exactly what the card shows, not the file: the BOM makes pip read it as UTF-8 whatever it declares.
+            var copy = Path.Combine(Directory.CreateDirectory(Path.Combine(ws.Sandbox, "requirements")).FullName, "requirements.txt");
+            File.WriteAllText(copy, string.Join('\n', lines) + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            what = ["-r", copy];
+            shown = $"requirements 내용 ({AgentDesktopTools.Clean(rel, 200)} 전체, pip 은 이 내용을 읽습니다):\n" + string.Join('\n', lines.Select(l => "  " + l.Replace('\t', ' ')));
         }
 
-        var own = Own(ws);
         // The original's own path, not the junction in the run copy: pip writes the path into the programs it installs.
         var venv = own ?? (File.Exists(Interpreter(Made(ws))) ? Made(ws) : null);
         if (venv is null) return NoVenv;
