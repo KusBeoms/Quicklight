@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using DiffPlex.DiffBuilder;
 using DiffPlex.DiffBuilder.Model;
 using Microsoft.VisualBasic.FileIO;
@@ -23,6 +24,7 @@ public sealed class EditWorkspace
 {
     public static string DefaultSandboxBase => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quicklight", "sandbox");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly Regex DeviceName = new(@"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public string Id { get; }
     public string Root { get; }
@@ -88,6 +90,7 @@ public sealed class EditWorkspace
         if (rel.Contains(':')) throw new ArgumentException("':'는 쓸 수 없습니다: " + path);
         var parts = rel.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToArray();
         if (parts.Contains("..")) throw new ArgumentException("'..'는 쓸 수 없습니다: " + path);
+        if (parts.FirstOrDefault(p => DeviceName.IsMatch(p.TrimEnd('.', ' '))) is { } dev) throw new ArgumentException("장치 이름은 쓸 수 없습니다: " + dev);
         // GetFullPath drops trailing dots and spaces the way Windows does, so "a." and "a" are one path.
         var canon = Path.GetFullPath(Path.Combine([Root, .. parts])).TrimEnd('\\', '/');
         if (!SafePaths.Under(canon, Root)) throw new ArgumentException("작업 폴더 밖입니다: " + path);
@@ -310,20 +313,23 @@ public sealed class EditWorkspace
     /// <summary>
     /// Writes the overlay over the originals and recycles tombstoned originals. A file whose original changed since it
     /// was forked (SHA-256) is a conflict and stays in the sandbox; so does a move whose source changed, and a file that
-    /// could not be written or recycled (locked, cancelled). The rest apply.
+    /// could not be written or recycled (locked, cancelled), or whose path no longer resolves (a junction made since). The rest apply.
     /// </summary>
     public ApplyResult Apply()
     {
-        bool Changed(string rel) => _s.Hashes.TryGetValue(rel, out var h) && h != HashOf(Path.Combine(Root, rel));
+        // Resolved again now: a junction created below the root after the edit must not be followed.
+        string? Safe(string rel) { try { return FullOriginal(rel); } catch (ArgumentException) { return null; } }
+        bool Changed(string rel) => Safe(rel) is not { } full || _s.Hashes.TryGetValue(rel, out var h) && h != HashOf(full);
         var changes = Changes();
         var conflicts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in changes)
             if (Changed(c.Path) || c.From is not null && Changed(c.From)) { conflicts.Add(c.Path); if (c.From is not null) conflicts.Add(c.From); }
+        foreach (var d in _s.Deleted) if (Changed(d)) conflicts.Add(d);
         var written = new List<string>();
         var deleted = new List<string>();
         foreach (var c in changes.Where(c => c.Kind != ChangeKind.Deleted && !conflicts.Contains(c.Path)))
         {
-            var dest = Path.Combine(Root, c.Path);
+            var dest = FullOriginal(c.Path);
             try { Directory.CreateDirectory(Path.GetDirectoryName(dest)!); File.Copy(Overlay(c.Path), dest, true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { conflicts.Add(c.Path); if (c.From is not null) conflicts.Add(c.From); continue; }
             File.Delete(Overlay(c.Path));
@@ -333,7 +339,7 @@ public sealed class EditWorkspace
         }
         foreach (var rel in _s.Deleted.Where(d => !conflicts.Contains(d)).ToList())
         {
-            var orig = Path.Combine(Root, rel);
+            var orig = FullOriginal(rel);
             try { if (File.Exists(orig)) Recycler(orig); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { conflicts.Add(rel); continue; }
             _s.Deleted.Remove(rel);
@@ -348,20 +354,24 @@ public sealed class EditWorkspace
         return new ApplyResult(written, deleted, conflicts.ToList());
     }
 
-    /// <summary>Copies the changed files (not deletions) to <paramref name="destFolder"/> under their relative paths.</summary>
+    /// <summary>
+    /// Copies the changed files (not deletions) to <paramref name="destFolder"/> under their relative paths. Never
+    /// overwrites: a file already there (or one that cannot be written) is listed in Conflicts and left alone.
+    /// </summary>
     public ApplyResult SaveAs(string destFolder)
     {
         var dest = SafePaths.CheckUserPath(destFolder, _userRoot);
         if (SafePaths.Under(dest, Root)) throw new ArgumentException("작업 폴더 안에는 저장할 수 없습니다: " + dest);
+        if (SafePaths.Under(Root, dest)) throw new ArgumentException("작업 폴더를 품은 폴더에는 저장할 수 없습니다: " + dest);
         var written = new List<string>();
+        var conflicts = new List<string>();
         foreach (var c in Changes().Where(c => c.Kind != ChangeKind.Deleted))
         {
             var target = Path.Combine(dest, c.Path);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(Overlay(c.Path), target, true);
-            written.Add(c.Path);
+            try { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.Copy(Overlay(c.Path), target, false); written.Add(c.Path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { conflicts.Add(c.Path); }
         }
-        return new ApplyResult(written, [], []);
+        return new ApplyResult(written, [], conflicts);
     }
 
     public void Discard()

@@ -121,15 +121,18 @@ public class EditWorkspaceTests : IDisposable
     [Fact]
     public void Apply_skips_file_changed_since_fork()
     {
-        Orig("a.txt", "a"); Orig("b.txt", "b"); Orig("c.txt", "c");
+        Orig("a.txt", "a"); Orig("b.txt", "b"); Orig("c.txt", "c"); Orig("e.txt", "e");
         var ws = Start();
         File.WriteAllText(ws.PathToWrite("a.txt"), "mine");
         File.WriteAllText(ws.PathToWrite("b.txt"), "b2");
         ws.Move("c.txt", "m.txt");
+        ws.Delete("e.txt");
         File.WriteAllText(Orig("a.txt"), "outside");
         File.WriteAllText(Orig("c.txt"), "outside c");
+        File.WriteAllText(Orig("e.txt"), "outside e");
         var r = ws.Apply();
-        Assert.Equal(["a.txt", "c.txt", "m.txt"], r.Conflicts.Order());
+        Assert.Equal(["a.txt", "c.txt", "e.txt", "m.txt"], r.Conflicts.Order());
+        Assert.Equal("outside e", File.ReadAllText(Orig("e.txt")));
         Assert.Equal(["b.txt"], r.Written);
         Assert.Empty(r.Deleted);
         Assert.Equal("outside", File.ReadAllText(Orig("a.txt")));
@@ -156,6 +159,34 @@ public class EditWorkspaceTests : IDisposable
         Assert.Throws<ArgumentException>(() => ws.SaveAs(Path.Combine(RootDir, "x")));
     }
 
+    [Fact]
+    public void SaveAs_never_overwrites_existing_files()
+    {
+        Orig("a.txt", "a"); Orig("c.txt", "c");
+        var ws = Start();
+        File.WriteAllText(ws.PathToWrite("a.txt"), "a2");
+        ws.Create("n.txt", [1]);
+        var dest = Path.Combine(_base, "out");
+        Directory.CreateDirectory(dest);
+        File.WriteAllText(Path.Combine(dest, "a.txt"), "theirs");
+        var r = ws.SaveAs(dest);
+        Assert.Equal(["a.txt"], r.Conflicts);
+        Assert.Equal(["n.txt"], r.Written);
+        Assert.Equal("theirs", File.ReadAllText(Path.Combine(dest, "a.txt")));
+    }
+
+    [Fact]
+    public void SaveAs_rejects_folder_holding_root()
+    {
+        Orig("a.txt", "a");
+        var ws = Start();
+        File.WriteAllText(ws.PathToWrite("a.txt"), "a2");
+        File.WriteAllText(Path.Combine(_base, "a.txt"), "parent's"); // the root's parent with the same relative path
+        Assert.Throws<ArgumentException>(() => ws.SaveAs(_base));
+        Assert.Equal("parent's", File.ReadAllText(Path.Combine(_base, "a.txt")));
+        Assert.Equal("a", File.ReadAllText(Orig("a.txt")));
+    }
+
     [Theory]
     [InlineData(@"..\x")]
     [InlineData(@"a\..\..\x")]
@@ -163,27 +194,54 @@ public class EditWorkspaceTests : IDisposable
     [InlineData("a:stream")]
     [InlineData("b.txt:stream")]
     [InlineData(@"\x")]
+    [InlineData("CON")]
+    [InlineData("nul.txt")]
+    [InlineData(@"a\COM1.log")]
+    [InlineData("lpt9")]
+    [InlineData("aux. ")]
     public void Resolve_rejects_escape(string path)
     {
         var ws = Start();
         Assert.Throws<ArgumentException>(() => ws.Resolve(path));
     }
 
-    [Fact]
-    public void Resolve_rejects_junction_below_root()
+    /// <summary>A junction RootDir\name → _base\elsewhere (needs no admin rights, unlike a symbolic link). Returns the target.</summary>
+    string Junction(string name)
     {
         var target = Path.Combine(_base, "elsewhere");
         Directory.CreateDirectory(target);
-        var link = Path.Combine(RootDir, "j");
-        // A junction needs no admin rights, unlike a symbolic link.
+        var link = Path.Combine(RootDir, name);
         using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false })!) p.WaitForExit();
         Assert.True(Directory.Exists(link));
+        return target;
+    }
+
+    [Fact]
+    public void Resolve_rejects_junction_below_root()
+    {
+        Junction("j");
         try
         {
             var ws = Start();
             Assert.Throws<ArgumentException>(() => ws.Resolve(@"j\x.txt"));
         }
-        finally { Directory.Delete(link); }
+        finally { Directory.Delete(Path.Combine(RootDir, "j")); }
+    }
+
+    [Fact]
+    public void Apply_does_not_follow_junction_made_after_edit()
+    {
+        var ws = Start();
+        ws.Create(@"d\n.txt", [1]);
+        var target = Junction("d");
+        try
+        {
+            var r = ws.Apply();
+            Assert.Equal([@"d\n.txt"], r.Conflicts);
+            Assert.Empty(r.Written);
+            Assert.False(File.Exists(Path.Combine(target, "n.txt")));
+        }
+        finally { Directory.Delete(Path.Combine(RootDir, "d")); }
     }
 
     [Fact]
