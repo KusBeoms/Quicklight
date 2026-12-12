@@ -175,6 +175,16 @@ public class PythonJavaToolsTests : IDisposable
     [InlineData("x.tar.gz")]
     [InlineData("@args")]
     [InlineData("")]
+    [InlineData("pkg-1.0-py3-none-any.whl; python_version > \"3\"")]
+    [InlineData("pkg-1.0-py3-none-any.whl[x]")]
+    [InlineData("a.tar.gz ; python_version > \"3\"")]
+    [InlineData("a.tar.gz[x]")]
+    [InlineData("a.ZIP;python_version>\"3\"")]
+    [InlineData("a.tbz")]
+    [InlineData("a.txz")]
+    [InlineData("a.tlz")]
+    [InlineData("a.tar.lz")]
+    [InlineData("a.tar.lzma")]
     public async Task Install_takes_only_package_names(string packages)
     {
         Venv();
@@ -309,6 +319,16 @@ public class PythonJavaToolsTests : IDisposable
     [InlineData("pkg @ file:///C:/pkg")]
     [InlineData("-f ./wheels")]
     [InlineData("--find-links=wheels")]
+    [InlineData("pkg-1.0-py3-none-any.whl; python_version > \"3\"")]
+    [InlineData("pkg-1.0-py3-none-any.whl[x]")]
+    [InlineData("a.tar.gz ; python_version > \"3\"")]
+    [InlineData("a.tar.gz[x]")]
+    [InlineData("a.ZIP;python_version>\"3\"")]
+    [InlineData("a.tbz")]
+    [InlineData("a.txz")]
+    [InlineData("a.tlz")]
+    [InlineData("a.tar.lz")]
+    [InlineData("a.tar.lzma")]
     public async Task Nothing_local_is_installed_into_the_original_venv(string line)
     {
         var (r, card, _) = await InstallFile(Utf8(line + "\n"));
@@ -324,6 +344,15 @@ public class PythonJavaToolsTests : IDisposable
     public async Task Into_Qutras_own_venv_local_paths_are_shown_and_allowed(string line)
     {
         var (_, card, _) = await InstallFile(Utf8(line + "\n"), originalVenv: false);
+
+        Assert.Contains("\n  " + line, Assert.Single(card.Asked).Summary);
+    }
+
+    [Fact]
+    public async Task Extras_and_a_marker_on_a_package_name_are_still_installed_into_the_original_venv()
+    {
+        const string line = "pkg[extra]>=1.0; python_version > \"3\"";
+        var (_, card, _) = await InstallFile(Utf8(line + "\n"));
 
         Assert.Contains("\n  " + line, Assert.Single(card.Asked).Summary);
     }

@@ -28,7 +28,10 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
     static readonly Regex Package = new(
         @"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?(\[[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*\])?((===?|!=|<=|>=|~=|<|>)[A-Za-z0-9.*+!_-]+(,(===?|!=|<=|>=|~=|<|>)[A-Za-z0-9.*+!_-]+)*)?\z",
         RegexOptions.CultureInvariant);
-    static readonly Regex Archive = new(@"\.(whl|zip|tar|gz|tgz|bz2|xz|egg)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Archive = new(@"\.(whl|zip|tar|gz|tgz|bz2|xz|egg|tbz|txz|tlz|lz|lzma)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>pip takes a marker and [extras] off before it looks at the file name.</summary>
+    static bool IsArchive(string requirement) => Archive.IsMatch(requirement) || Archive.IsMatch(requirement.Split(';', '[')[0].Trim());
 
     static readonly DocFormat[] Py = [DocFormat.Python];
 
@@ -163,14 +166,14 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         if (line.EndsWith('\\')) return "줄 끝의 \\ 로 잇는 줄은 쓸 수 없음";
         var code = Comment.Replace(line, "").Trim();
         if (code.Length == 0) return null;
-        if (code.Any(c => c != '\t' && c is < ' ' or > '~')) return "주석 밖에는 영문자와 기호만 쓸 수 있음";
+        if (code.Any(c => c is < ' ' or > '~')) return "주석 밖에는 영문자와 기호만 쓸 수 있음";
         if (code.Contains("${", StringComparison.Ordinal)) return "환경 변수는 쓸 수 없음";
         // As pip splits a line: the requirement is what comes before the first word starting with '-', the rest are options.
         var words = code.Split(' ');
         var first = Array.FindIndex(words, w => w.StartsWith('-'));
         var requirement = string.Join(' ', first < 0 ? words : words[..first]).Trim();
         if (requirement.StartsWith('"') || requirement.StartsWith('\'')) return "따옴표로 시작하는 줄은 쓸 수 없음";
-        if (requirement.Length > 0 && intoOriginal && !FromAddress.IsMatch(requirement) && !(ByName.IsMatch(requirement) && !Archive.IsMatch(requirement)))
+        if (requirement.Length > 0 && intoOriginal && !FromAddress.IsMatch(requirement) && !(ByName.IsMatch(requirement) && !IsArchive(requirement)))
             return "원본 가상 환경에는 패키지 이름과 http(s) 주소만 설치함 (로컬 경로 안 됨)";
         if (first < 0) return null;
         var options = words[first..].Where(w => w.Length > 0).ToList();
@@ -219,7 +222,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         {
             what = packages.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (what.Length is 0 or > MaxPackages) throw new ArgumentException($"패키지는 1개에서 {MaxPackages}개까지 공백으로 나눠 주세요.");
-            if (what.FirstOrDefault(p => !Package.IsMatch(p) || Archive.IsMatch(p)) is { } bad)
+            if (what.FirstOrDefault(p => !Package.IsMatch(p) || IsArchive(p)) is { } bad)
                 throw new ArgumentException($"패키지 이름(과 버전)만 쓸 수 있습니다: {AgentDesktopTools.Clean(bad, 100)}. 옵션, 주소, 경로, 압축 파일은 안 됩니다.");
             RunCopy.Materialize(ws);
         }
