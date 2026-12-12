@@ -11,7 +11,7 @@ src/Quicklight.Core    검색 엔진 (UI 없음)
   Shell/               앱 목록(자체 수집, 묶기, SQLite), 모든 앱 그리드 정리, 셸 아이콘, 실행
   Providers/           앱, 파일, 계산기, 단위, 날짜, URL, 경로, 설정/명령, 웹 검색(키워드), 열린 창, 프로세스, 스니펫, 사용자 명령, 타이머
   Ai/                  Qutra 세션, 프롬프트, 도구(IAgentTools), 권한
-  Docs/                경로 검사, 문서 형식 판단, 편집 샌드박스, 문서 수정 모드 도구
+  Docs/                경로 검사, 문서 형식 판단, 편집 샌드박스, 문서 수정 모드 도구, 형식별 문서 도구(Formats/)
   SearchEngine.cs      병렬 조회, 점수 통합, 학습, 중복 제거
 src/Quicklight         WPF 런처 (단축키, 창, 애니메이션, 트레이, 설정 창). Program.cs 가 --mcp 면 MCP 서버로 실행
 src/Quicklight.Mcp     MCP 서버 라이브러리
@@ -87,7 +87,7 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 - **`Docs/ProcessRunner`**: `RunAsync(파일, 인자 목록, 작업 폴더, 제한 시간, ct, 최대 글자 2만)` 와 `ShellAsync(명령줄, …)`(`cmd.exe /d /s /c "…"`)가 창 없이, 입력 없이 실행해 `ProcessResult(ExitCode, Output, TimedOut)` 을 돌려줍니다. 표준 출력 뒤에 표준 오류를 붙이고, 바이트가 올바른 UTF-8 이면 UTF-8, 아니면 콘솔 OEM 코드 페이지(`GetOEMCP`)로 읽습니다. 한도 넘는 출력은 읽어서 버려 파이프가 막히지 않습니다. 프로세스는 실행마다 만든 `Native/JobObject`(KILL_ON_JOB_CLOSE)에 넣어, 시간 초과·취소 때 `Kill(entireProcessTree)` 하고 끝나면 잡을 닫아 남은 자식(백그라운드 포함)까지 끕니다. `JobObject.App` 은 앱이 끝날 때 같이 끝날 프로세스(llama-server)용입니다.
 - **Qutra 웹 검색** (`WebSearchTools`, `IAgentTools`): `web_search`(query, maxAge)와 `read_page`(url) 를 주며, `webSearch` 가 켜져 있으면 도구 목록에 있습니다(실행에 실패해도 있어, 모델이 다른 길을 찾지 않고 이유를 답합니다). 검색과 페이지 읽기는 별도 저장소의 C++ MCP 서버 [browper](https://github.com/KusBeoms/browper) 가 합니다(동작과 접속 제한은 그쪽 README). 내장된 `browper.exe` 를 `%LOCALAPPDATA%\Quicklight\browper\browper-<해시>.exe` 로 꺼내(없거나 내용이 다를 때) 검색마다 띄우고, stdio 로 `initialize` → `tools/call web_search`(`maxChars` 4700, `AiSession` 의 도구 결과 한도 5000 아래)를 보낸 뒤 끝냅니다(40초 제한). `web_search` 에는 검색어와 기간만 줍니다. `read_page` 는 browper 의 `fetch_url` 을 부르되, `UserGave` 가 대화의 사용자 메시지나 선택한 글에 있는 주소(스킴과 끝 `/` 차이, 뒤에 붙은 한글 조사만 허용)일 때만 통과시킵니다. 모델이 지어낸 주소에 읽은 내용을 실어 보내지 못하게 하기 위해서입니다. Qutra의 `search` 는 `McpServer.Options(WebSearchRows: false)` 로 브라우저용 웹 검색 행을 뺍니다(외부 MCP 클라이언트에는 그대로). 이전 등록 줄은 `AiHost` 에 주석으로 남겨 두었습니다.
 - **Qutra PC 도구** (`DesktopTools`, `IAgentTools`): `read_file`(`DocumentText`, 4500자씩 `offset` 으로 이어 읽기, 최대 20만 자), `read_clipboard`, `copy_text`, `arrange_window`(`WindowProvider.Arrange`). `copy_text` 만 읽기 전용이 아닙니다. `CheckReadable` 은 로컬 드라이브의 절대 경로만 받고 `.` 으로 시작하는 이름(민감 파일 경로는 제외, 게이트가 물음), AppData, 짧은 이름(`~1`), 대체 데이터 스트림, 숨김·시스템·링크를 거부합니다(OneDrive 자리 표시자는 링크 대상이 없어 허용). 남는 위험: 읽은 문서의 지시에 모델이 속으면 다른 문서의 내용이 `web_search` 검색어로 나갈 수 있습니다. 클립보드는 UI 스레드가 필요해 `Siri/ClipboardAccess` 를 대리자로 넘깁니다. 첨부한 문서와 64KB 넘는 텍스트는 앞 12000자를 메시지에 넣습니다.
-- **도구 우선순위**: `IAgentTools.Priority`(작을수록 먼저, 기본 50, 웹 검색 0, 문서 수정 모드 10, 컴퓨터 제어 90) 순서로 도구 목록을 만들고, `Prompts.Chat` 이 앞의 도구를 먼저 쓰라고 지시합니다.
+- **도구 우선순위**: `IAgentTools.Priority`(작을수록 먼저, 기본 50, 웹 검색 0, 문서 수정 모드 10, 문서 도구 20, 컴퓨터 제어 90) 순서로 도구 목록을 만들고, `Prompts.Chat` 이 앞의 도구를 먼저 쓰라고 지시합니다.
 - **파일 정리** (`FileOrganizerTools`, `IAgentTools`): `list_folder`(최대 500개, 크기와 수정 시각), `organize`(move/rename/mkdir, 최대 1000개), `undo_last_organize`. 세션 확인은 `Describe` 만 보고 묻기 때문에 `organize`·`undo_last_organize` 는 `AsksItself`(`Write`)로 두고, 도구가 전체를 먼저 검사한 뒤 게이트(`IConsent`)에 한 번(개수와 처음 15줄) 묻습니다. `Check` 는 `Docs/SafePaths.CheckUserPath(경로, 루트=프로필)` 에 맡기며, 절대 경로, `..` 거부, `GetFullPath` 정규화, 네트워크/장치 경로와 드라이브 루트 거부, 프로필 안(구분자까지 비교)이고 AppData 밖, 프로필 아래 이미 있는 모든 단계가 숨김/시스템/재분석 지점이 아닐 것을 요구합니다(OneDrive 자리 표시자도 재분석 지점이라 거부됨). 이름이 겹치면 ` (2)` 를 붙이고(일괄 안끼리도), 옮기기 직전에 다시 확인하며 지우지 않습니다. `%LOCALAPPDATA%\Quicklight\organize-journal.jsonl` 에 일괄마다 한 줄(id, 시각, 옮긴 것, 만든 폴더)을 쓰고, 되돌리기는 마지막 일괄을 거꾸로, 파일이 목적지에 그대로 있고 원래 자리가 비었을 때만 옮기고 그 일괄이 만든 빈 폴더만 지운 뒤 `{"undo": id}` 를 씁니다. 볼륨을 건너는 폴더 이동은 실패로 보고하고 멈춥니다. 컴퓨터 제어 스위치와 관계없이 등록됩니다.
 - **클립보드 AI**: 클립보드 범위에서 미리보기가 닫혀 있고 글 항목이 골라져 있을 때 Tab이 결과 목록을 `ClipboardActions` 의 여섯 동작으로 바꿉니다. JSON 정리는 `System.Text.Json` 으로 읽히면 AI 없이 들여쓰기만 합니다. 입력은 8000자에서 자릅니다. 결과는 답변 카드로, Enter는 클립보드 붙여넣기 경로, Ctrl+C는 복사입니다.
 - **미리보기 요약**: `_previewOpen` 이고 파일 미리보기(부품, 클립보드, 폴더 아님)일 때만 Tab이 요약을 켜고 끕니다. `DocumentText.Extract` 가 일반 텍스트(BOM/UTF-8, 12000자), docx/pptx/xlsx/hwpx(zip XML 태그 제거)에서 글을 뽑습니다. PDF는 "PDF 읽기"를 설치했을 때만 `PdfText` 로 읽습니다. CP949 텍스트는 깨집니다. 요약은 경로 + `LastWriteTimeUtc` 로 세션 동안 캐시하고, 미리보기를 바꾸거나 닫으면 취소합니다.
@@ -157,6 +157,35 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 - **단계마다 도구 목록**: `AiSession.AnswerAsync` 는 도구 사전과 `toolsJson` 을 단계마다 다시 만듭니다(1단계에서 `start_edit_mode` 를 부르면 2단계 요청에 `ws_*` 가 들어감). 순서는 `Priority` 와 각 출처의 목록 순서 그대로라, 목록이 같으면 JSON 도 바이트까지 같아 프롬프트 캐시가 유지됩니다.
 - **막대**: `ConversationView` 맨 위 행. `Render` 마다 `Edits.For(conv.Id)` 로 "문서 수정 모드 · 폴더 이름 · 변경 N개" 를 갱신하고, 그 대화가 답하는 중이면 버튼을 끕니다. 버튼은 사용자가 직접 누르므로 게이트를 거치지 않습니다(반영과 버리기는 `MessageBox` 로 한 번 확인). 차이 보기는 `Diff(maxChars: 20000)` 를 `MarkdownView` 코드 블록으로 `Messages` 에 붙이고(저장 안 함, 안의 ``` 는 영폭 공백으로 끊음), 반영·저장 결과와 충돌 목록은 `AddNotice` 로 보입니다. 다른 곳에 저장은 `OpenFolderDialog`.
 - **프롬프트**: `Prompts.Chat` 끝 단락이 문서를 만들거나 고칠 때 `start_edit_mode` → 상대 경로 → `ws_diff` 로 보여 주기 → 사용자가 원할 때만 `ws_finish` 를 지시합니다.
+
+## 문서 도구
+
+`Docs/DocumentTools.cs` (`Priority` 20, `AiHost` 가 `WorkspaceTools` 옆에 등록)가 형식별 도구 묶음 `Docs/Formats/IFormatTools` 를 모아 내놓습니다. 형식을 더하려면 `IFormatTools` 를 만들어 `AiHost` 의 목록에 넣으면 됩니다.
+
+- **`IFormatTools`**: `Formats`(이 묶음을 부르는 `DocFormat` 들), `Tools`(이름 앞에 형식 접두: `txt_`, `md_`, `docx_` …, 순서 고정), `CallAsync(이름, 인자, EditWorkspace?, ct)`, `Describe`. 모델이 잘못 넣은 인자·없는 파일·거절된 경로는 예외 대신 글로 돌려줍니다(`FormatKit.Guard` 로 감쌈. `ArgumentException`·`InvalidOperationException`·`InvalidDataException` 은 `오류: …`, 파일 없음은 그대로, 나머지 `IOException` 은 `파일 오류: …`).
+- **활성 형식**: `open_document(path)` [Read] 는 항상 있고, 형식 도구는 그 형식의 파일이 나와야 보입니다. `Prepare` 가 질문마다 (1) 첨부, (2) 사용자 글 안의 경로(따옴표 안의 경로, 공백 없는 절대 경로, 수정 모드 폴더 안의 상대 경로. 있는 파일만, 최대 30개. 경로 뒤에 붙은 한글 조사 최대 4글자는 떼고 봄), (3) 이 대화에서 `open_document` 로 연 파일(대화마다 형식 집합, 최대 50개 대화)의 형식을 `FormatRouter.Route`(`ProjectHints.Scan(폴더, 작업 폴더)`)로 판단해 활성 형식을 정합니다. `Tools` 는 `open_document` 다음에 등록 순서대로 활성 형식에 맞는 묶음의 도구를 이름 중복 없이 내놓아(목록이 같으면 JSON 도 같음) `AiSession` 이 단계마다 다시 읽는 목록에 `open_document` 직후 형식 도구가 나타납니다. 도구가 아직 없는 형식은 아무것도 켜지 않고, `open_document` 결과에 형식 이름·MIME·판단 이유·쓸 수 있는 도구 이름을 적습니다(Apple/Google 형식은 Windows 형식으로 내보내라고 안내).
+- **경로**: 읽는 도구는 수정 모드에서 상대 경로(또는 작업 폴더 안 절대 경로)를 겹쳐 쓴 사본까지 반영해 읽고, 그 밖에는 절대 경로를 `DesktopTools.CheckReadable` 규칙으로 읽습니다(`FormatKit.Locate`). 쓰는 도구는 수정 모드가 아니면 `start_edit_mode` 를 안내하고, 파일이 이미 있어야 하며(새 파일은 `ws_create`), 읽은 뒤 계산이 끝나고서야 `ws.PathToWrite` 로 사본에 씁니다(실패하면 되돌림 단계도 안 생김). 쓰는 도구가 끝나면 `EditSessions.Touch` 로 막대를 갱신합니다. 수정 모드 중 결과 첫 줄은 `기준: <폴더 이름>`, `PathBase` 는 그 폴더입니다.
+- **`TextFile`**: `Load` 는 BOM(UTF-8, UTF-16 LE/BE) → 엄격 UTF-8 → CP949 순으로 인코딩을 정하고(`CodePagesEncodingProvider` 는 정적 생성자에서 등록), 가장 많은 줄 끝(CRLF 또는 LF, 줄 끝이 없으면 `Environment.NewLine`)을 `NewLine` 으로 기억합니다. `Text` 는 `\n` 줄바꿈으로 고쳐 두고 `Save` 가 `NewLine` 으로 되돌립니다(다른 줄 끝이 섞여 있으면 많은 쪽으로 통일됨). 마지막 줄바꿈 유무는 `Text` 에 그대로 남습니다. `Save` 는 같은 폴더의 임시 파일에 쓰고 덮어 옮겨 중간에 끊겨도 원래 파일이 남고, 인코딩이 못 담는 글자(CP949 의 이모지 등)는 파일을 바꾸지 않고 거절합니다. 8MB 넘는 파일, 앞 8KB 에 NUL 이 있는 파일, UTF-8 도 CP949 도 아닌 파일은 거절합니다.
+- **`LineEdits`** (`Formats/LineEdits.cs`, 형식과 무관한 줄 단위 편집. 코드 파일 도구도 그대로 씀): 줄 번호는 1부터, 마지막 줄바꿈은 마지막 줄을 끝낼 뿐 새 줄이 아님.
+  - `ReplaceLines(text, from, to, replacement)`: 범위를 바꿈(빈 `replacement` 는 지움). 범위 밖이면 `ArgumentException`(`1~N줄입니다`).
+  - `InsertAfter(text, after, insertion)`: `after` 0 은 맨 위, 줄 수는 맨 끝. 줄바꿈 없이 끝나는 파일은 끝에 넣어도 그대로 없이 끝남.
+  - `FindReplace(text, find, replace, regex, count, timeout)` → `(새 글, 바꾼 개수)`: 글자 그대로 또는 .NET 정규식(`^`·`$` 는 줄마다, `$1` 가능), 앞에서 `count` 개까지. 정규식 시간 제한 2초(`RegexTimeout`), 잘못된 식은 `ArgumentException`.
+  - `Numbered(text, from, count, maxChars)`: 줄 번호와 탭을 붙인 읽기 결과, 끊기면 `from_line=` 안내. 한 줄은 800자까지. `Lines`, `LineCount`, `Normalize` 도 공개.
+  - 파일 읽고 쓰기는 `FormatKit.EditText(ws, path, TextFile → (새 글?, 결과 글))` 가 맡음(새 글이 null 이면 쓰지 않음).
+- **텍스트·Markdown 도구**: `TxtTools`(`.txt`, `.log`)와, 그것을 이름 그대로 포함하는 `MarkdownTools`(`.md`, `.markdown`).
+
+  | 도구 | 인자 | 위험도 |
+  |---|---|---|
+  | txt_read | path, from_line?, count? | Read (기본 200줄, 약 4000자씩) |
+  | txt_replace_lines | path, from_line, to_line, text | Write (빈 text 는 지움) |
+  | txt_insert | path, after_line, text | Write |
+  | txt_find_replace | path, find, replace, regex?, count? | Write (바꾼 개수) |
+  | md_outline | path | Read (제목 단계·줄 번호) |
+  | md_edit_section | path, heading, text | Write |
+  | md_insert_table | path, after_line, rows | Write (rows 는 문자열 배열의 배열, 첫 줄이 머리) |
+  | md_check | path | Read |
+
+  Markdown 은 `#` 제목(ATX)만 보며, 울타리 코드 블록(``` 와 ~~~)과 맨 위 YAML 머리말 안의 `#`·링크는 무시합니다. `md_edit_section` 은 제목 글자(`개요` 또는 단계까지 쓴 `## 개요`, 대소문자 무시)로 찾고 같은 제목이 여럿이면 줄 번호를 알려 주며 거절합니다. 절은 다음 같거나 높은 단계 제목 앞까지(하위 절 포함)이고, 제목 줄은 남기고 본문을 바꿉니다(앞뒤 빈 줄 정리, 다음 제목 앞 빈 줄 유지). `text` 첫 줄이 같거나 높은 단계의 제목이면 제목 줄도 함께 바꿉니다(이름 바꾸기). `md_insert_table` 은 `|` 를 `\|`, 줄바꿈을 `<br>` 로 바꾸고 열 수를 머리 줄에 맞추며 앞뒤에 빈 줄을 보탭니다. `md_check` 는 건너뛴 제목 단계와 상대 링크·그림·링크 정의의 없는 경로를 보고합니다(http(s), mailto 등 스킴, `#앵커`, `/` 로 시작하는 경로 제외, `#`·`?` 뒤는 무시, 수정 모드에서는 사본에 새로 만든 파일도 있는 것으로 침).
 
 ## 빌드
 
