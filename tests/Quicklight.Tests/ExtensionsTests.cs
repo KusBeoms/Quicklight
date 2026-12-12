@@ -16,4 +16,23 @@ public sealed class ExtensionsTests
             Assert.StartsWith(AiModel.Directory, p.Directory);
         });
     }
+
+    [Fact]
+    public void Admin_image_gets_the_runtime_next_to_the_program()
+    {
+        var root = Directory.CreateTempSubdirectory("ql-ext").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "System64"));
+            Directory.CreateDirectory(Path.Combine(root, "program"));
+            File.WriteAllText(Path.Combine(root, "System64", "vcruntime140.dll"), "x");
+            File.WriteAllText(Path.Combine(root, "lo.msi"), "x");
+
+            ConverterPackage.FinishAdminImage(root);
+
+            Assert.True(File.Exists(Path.Combine(root, "program", "vcruntime140.dll")));
+            Assert.False(File.Exists(Path.Combine(root, "lo.msi")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

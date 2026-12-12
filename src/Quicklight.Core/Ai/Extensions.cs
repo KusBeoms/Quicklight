@@ -88,6 +88,19 @@ public sealed record ConverterPackage(string Id, string Name, string Url, string
         }
         if (msi && p.ExitCode == 1618) throw new IOException($"다른 프로그램을 설치하는 중이라 {Name} 를 풀 수 없습니다. 끝난 뒤 다시 시도하세요.");
         if (p.ExitCode != 0) throw new IOException($"{Name} 설치 파일을 풀지 못했습니다 (오류 {p.ExitCode}).");
+        if (msi) FinishAdminImage(target);
+    }
+
+    /// <summary>An administrative install leaves the Visual C++ runtime in System64, where a PC without it installed will not look: put it next to the program.</summary>
+    public static void FinishAdminImage(string target)
+    {
+        var runtime = Path.Combine(target, "System64");
+        var program = Path.Combine(target, "program");
+        if (System.IO.Directory.Exists(runtime) && System.IO.Directory.Exists(program))
+            foreach (var dll in System.IO.Directory.EnumerateFiles(runtime, "*.dll"))
+                if (!File.Exists(Path.Combine(program, Path.GetFileName(dll))))
+                    File.Copy(dll, Path.Combine(program, Path.GetFileName(dll)));
+        foreach (var msiCopy in System.IO.Directory.EnumerateFiles(target, "*.msi")) File.Delete(msiCopy);
     }
 
     public void Delete()
