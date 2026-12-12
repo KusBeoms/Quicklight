@@ -51,10 +51,6 @@ internal sealed class AiProgress : StackPanel
 
         var labels = new Grid { Margin = new Thickness(diameter < 24 ? 8 : diameter > 40 ? 16 : 10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         _labels = labels;
-        // Wide enough for the longest phrase, so whatever holds this does not resize as the words change.
-        var typeface = new Typeface(TextElement.GetFontFamily(this), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        labels.MinWidth = ActivityText.Templates.Max(t => new FormattedText(t, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, 1).Width);
-
         // The mask sits outside the three shadows, so the halo is cut by the band too; the padding gives the halo room.
         var glow = _glow = new Grid();
         FrameworkElement lit = glow;
@@ -105,7 +101,7 @@ internal sealed class AiProgress : StackPanel
 
     StackPanel Row(string text, Action<TextBlock> paint)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Hidden };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
         foreach (char c in text)
         {
             // A plain space alone in a TextBlock may measure as nothing.
@@ -163,10 +159,13 @@ internal sealed class AiProgress : StackPanel
         _dwell.Start();
 
         animate &= old.Length > 0 && old != _active && _rows.ContainsKey(old);
+        double from = _labels.ActualWidth;
+        _labels.BeginAnimation(WidthProperty, null);
+        _labels.Width = double.NaN; // as wide as the words shown, so the pill around this fits them
         foreach (var (text, rows) in _rows)
             foreach (var row in new[] { rows.Words, rows.Glow })
             {
-                row.Visibility = text == _active || (animate && text == old) ? Visibility.Visible : Visibility.Hidden;
+                row.Visibility = text == _active || (animate && text == old) ? Visibility.Visible : Visibility.Collapsed;
                 foreach (UIElement letter in row.Children)
                 {
                     letter.BeginAnimation(OpacityProperty, null);
@@ -175,6 +174,7 @@ internal sealed class AiProgress : StackPanel
                 }
             }
         if (!animate) return;
+        Resize(from, shown.Words, 200 + _rows[old].Words.Children.Count * 35, old);
         foreach (var (leaving, entering) in new[] { (_rows[old].Words, shown.Words), (_rows[old].Glow, shown.Glow) })
         {
             int n = 0;
@@ -183,6 +183,29 @@ internal sealed class AiProgress : StackPanel
             n = 0;
             foreach (UIElement letter in entering.Children) Move(letter, 0, 1, 10 * _scale, 0, start + n++ * 40, 320);
         }
+    }
+
+    /// <summary>The width goes from the old words' to the new ones' as the new ones start to come in, when the old are gone.</summary>
+    void Resize(double from, StackPanel words, int delay, string old)
+    {
+        words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double to = words.DesiredSize.Width;
+        if (from <= 0 || to <= 0) return;
+        var text = _active;
+        var width = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(UiMotion.Standard))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(delay),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+        };
+        width.Completed += (_, _) =>
+        {
+            if (_active != text || !_rows.TryGetValue(old, out var gone)) return;
+            gone.Words.Visibility = gone.Glow.Visibility = Visibility.Collapsed; // invisible, but would still hold the width
+            _labels.BeginAnimation(WidthProperty, null);
+            _labels.Width = double.NaN;
+        };
+        _labels.Width = from;
+        _labels.BeginAnimation(WidthProperty, width);
     }
 
     static void Move(UIElement letter, double fromOpacity, double toOpacity, double fromY, double toY, int delay, int ms)

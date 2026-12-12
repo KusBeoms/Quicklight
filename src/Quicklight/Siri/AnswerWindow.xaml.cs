@@ -46,6 +46,7 @@ public partial class AnswerWindow : Window
         InitializeComponent();
         Theme.ApplyInk(Resources);
         Status.Child = _progress;
+        _progress.SizeChanged += (_, _) => FitPill();
         Shell.RenderTransformOrigin = new Point(0.5, 0.35);
         Shell.RenderTransform = _shellScale;
         foreach (var t in Grips.Children.OfType<Thumb>()) t.Background = Brushes.Transparent;
@@ -129,7 +130,7 @@ public partial class AnswerWindow : Window
 
             _progress.SetState(_host.State, activity: _host.Activity, animate: false);
             Status.Visibility = Visibility.Visible;
-            Morph(PillRect(), PillRadius, UiMotion.Expand);
+            Morph(PillRect(), PillRadius, UiMotion.Expand, FitPill);
             UiMotion.Fade(Question, 0, UiMotion.Quick, () =>
             {
                 if (gen == _generation && _mode == Mode.Pill) UiMotion.Fade(Status, 1);
@@ -161,6 +162,12 @@ public partial class AnswerWindow : Window
         double cx = _origin.X + _origin.Width / 2;
         double top = _origin.Y + (_origin.Height - PillHeight * _scale) / 2 - ShadowMargin * _scale;
         return new Rect(cx - w / 2, top, w, h);
+    }
+
+    /// <summary>The words changed length: the window follows them frame by frame, unless it is already morphing.</summary>
+    void FitPill()
+    {
+        if (_mode == Mode.Pill && _frame is null && Status.Visibility == Visibility.Visible) SetBounds(PillRect());
     }
 
     Rect PanelRect()

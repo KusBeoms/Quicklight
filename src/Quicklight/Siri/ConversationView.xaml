@@ -29,6 +29,8 @@
             <StackPanel Margin="20,16,20,16">
                 <StackPanel x:Name="Messages" SizeChanged="Messages_SizeChanged" />
                 <StackPanel x:Name="Activity" />
+                <!-- Blank space under a short reply, so that its first line can still reach the top. -->
+                <Border x:Name="Room" />
             </StackPanel>
         </ScrollViewer>
 

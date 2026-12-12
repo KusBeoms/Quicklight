@@ -16,7 +16,8 @@ public partial class ConversationView : UserControl
     AiHost? _host;
     Conversation? _conv;
     readonly List<Attachment> _attachments = [];
-    bool _stick = true; // follow new text; off while the reader has scrolled up
+    bool _stick = true; // keep the last reply's start at the top; off once the reader has scrolled away
+    FrameworkElement? _question; // the last question's bubble
     bool _scrollQueued;
     int _shown; // messages drawn (Messages also holds notices, which are not messages)
     AiProgress? _progress;
@@ -62,6 +63,7 @@ public partial class ConversationView : UserControl
         if (ReferenceEquals(_conv, conv)) return;
         _conv = conv;
         _stick = true;
+        _question = null;
         Messages.Children.Clear();
         _shown = 0;
         Activity.Children.Clear();
@@ -89,10 +91,27 @@ public partial class ConversationView : UserControl
 
     // ---------- drawing ----------
 
+    /// <summary>
+    /// Where the view sits with the last question just scrolled out above and the start of its reply at the top
+    /// (16: the margin above the content). Layout positions only, not the entering motion.
+    /// </summary>
+    double ReplyTop => _question is null ? 0 : 16 + VisualTreeHelper.GetOffset(_question).Y + _question.ActualHeight;
+
     void Scroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (e.ExtentHeightChange == 0 && e.VerticalChange != 0) _stick = Scroll.VerticalOffset >= Scroll.ScrollableHeight - 8;
+        if (e.OriginalSource != Scroll) return; // a code block's own scrolling
+        if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
+        {
+            if (e.VerticalChange != 0) _stick = Math.Abs(Scroll.VerticalOffset - ReplyTop) < 8;
+            return;
+        }
+        FitRoom();
+        PinReply();
     }
+
+    // 32: the margins above and below the content.
+    void FitRoom() => Room.Height = _question is null ? 0
+        : Math.Max(0, Scroll.ViewportHeight - 32 - (Messages.ActualHeight + Activity.ActualHeight - ReplyTop));
 
     void Messages_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -114,6 +133,7 @@ public partial class ConversationView : UserControl
                 var message = messages[_shown];
                 var element = message.Role == ChatRole.User ? UserBubble(message) : AssistantBlock(message);
                 if (animate) UiMotion.Enter(element);
+                if (message.Role == ChatRole.User) (_question, _stick) = ((FrameworkElement)element, true);
                 Messages.Children.Add(message.Role == ChatRole.Assistant && animate ? ReplaceProgress(element) : element);
                 changed = true;
             }
@@ -125,18 +145,30 @@ public partial class ConversationView : UserControl
         }
         UpdateInput();
         UpdateEditBar();
-        if (changed || !animate) FollowEnd();
+        if (changed || !animate) PinReply();
     }
 
-    void FollowEnd()
+    void PinReply()
     {
         if (!_stick || _scrollQueued) return;
         _scrollQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _scrollQueued = false;
-            if (_stick && IsVisible) Scroll.ScrollToEnd();
+            if (!_stick || !IsVisible) return;
+            Scroll.UpdateLayout(); // the new bubble's height
+            FitRoom();
+            Scroll.UpdateLayout(); // the room must be there, or the offset is cut short
+            Scroll.ScrollToVerticalOffset(ReplyTop);
         });
+    }
+
+    /// <summary>Scrolls to what the user's own button just added, but not away from a reply that is on its way.</summary>
+    void Reveal(FrameworkElement added)
+    {
+        if (_host?.IsBusy == true) return;
+        _stick = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => added.BringIntoView());
     }
 
     /// <summary>A dim line about something Qutra did without asking. Shown in this view only, never saved with the conversation.</summary>
@@ -152,7 +184,7 @@ public partial class ConversationView : UserControl
         row.Children.Add(line);
         if (IsVisible) UiMotion.Enter(row, offset: 3);
         Messages.Children.Add(row);
-        FollowEnd();
+        Reveal(row);
     }
 
     UIElement ReplaceProgress(UIElement answer)
@@ -326,7 +358,7 @@ public partial class ConversationView : UserControl
         if (block is FrameworkElement fe) fe.Margin = new Thickness(0, 0, 0, 14);
         if (IsVisible) UiMotion.Enter(block, offset: 3);
         Messages.Children.Add(block);
-        FollowEnd();
+        if (block is FrameworkElement added) Reveal(added);
     }
 
     void EditApply_Click(object sender, RoutedEventArgs e)
