@@ -16,30 +16,37 @@ public sealed record ProcessResult(int ExitCode, string Output, bool TimedOut);
 /// </summary>
 public static class ProcessRunner
 {
-    public static Task<ProcessResult> RunAsync(string file, IReadOnlyList<string> args, string workDir, TimeSpan timeout, CancellationToken ct, int maxOutputChars = 20_000)
+    public static Task<ProcessResult> RunAsync(string file, IReadOnlyList<string> args, string workDir, TimeSpan timeout, CancellationToken ct, int maxOutputChars = 20_000,
+        IReadOnlyDictionary<string, string>? env = null)
     {
-        var psi = Start(file, workDir);
+        var psi = Start(file, workDir, env);
         foreach (var a in args) psi.ArgumentList.Add(a);
         return RunAsync(psi, timeout, ct, maxOutputChars);
     }
 
     /// <summary>A command line as cmd.exe runs it (/d: no AutoRun; /s /c: the line as typed, outer quotes removed).</summary>
-    public static Task<ProcessResult> ShellAsync(string commandLine, string workDir, TimeSpan timeout, CancellationToken ct)
+    public static Task<ProcessResult> ShellAsync(string commandLine, string workDir, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string>? env = null)
     {
-        var psi = Start("cmd.exe", workDir);
+        var psi = Start("cmd.exe", workDir, env);
         psi.Arguments = "/d /s /c \"" + commandLine + "\"";
         return RunAsync(psi, timeout, ct, 20_000);
     }
 
-    static ProcessStartInfo Start(string file, string workDir) => new(file)
+    static ProcessStartInfo Start(string file, string workDir, IReadOnlyDictionary<string, string>? env)
     {
-        UseShellExecute = false,
-        CreateNoWindow = true,
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        WorkingDirectory = workDir,
-    };
+        var psi = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workDir,
+        };
+        if (env is not null)
+            foreach (var (name, value) in env) psi.Environment[name] = value;
+        return psi;
+    }
 
     static async Task<ProcessResult> RunAsync(ProcessStartInfo psi, TimeSpan timeout, CancellationToken ct, int maxOutputChars)
     {

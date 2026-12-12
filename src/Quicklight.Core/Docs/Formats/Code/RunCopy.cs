@@ -74,7 +74,8 @@ public static class RunCopy
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue; // the user's own link: neither followed, copied nor linked
                 if (info is DirectoryInfo d)
                 {
-                    if (!Linked.Contains(d.Name)) stack.Push(r);
+                    // "env" is a common folder name: linked like .venv only when it is a virtual environment.
+                    if (!Linked.Contains(d.Name) && !(d.Name.Equals("env", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(d.FullName, "pyvenv.cfg")))) stack.Push(r);
                     else if (SafePaths.Under(d.FullName, ws.Root)) links[r] = d.FullName;
                     continue;
                 }

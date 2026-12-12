@@ -61,7 +61,8 @@ public sealed class AiHost : IConsent, IDisposable
             // 형식마다 도구 묶음을 더하는 곳: 파일이 대화에 나오면 그 형식의 도구가 보임. 코드의 검사·실행은 게이트에 스스로 물음.
             new Quicklight.Core.Docs.DocumentTools(Edits, [new Quicklight.Core.Docs.Formats.TxtTools(), new Quicklight.Core.Docs.Formats.MarkdownTools(), new Quicklight.Core.Docs.Formats.DocxTools(),
                 new Quicklight.Core.Docs.Formats.HtmlTools(), new Quicklight.Core.Docs.Formats.CssTools(),
-                new Quicklight.Core.Docs.Formats.Code.JsonTools(), new Quicklight.Core.Docs.Formats.Code.JavaScriptTools(gate, level), new Quicklight.Core.Docs.Formats.Code.TypeScriptTools(gate, level)]),
+                new Quicklight.Core.Docs.Formats.Code.JsonTools(), new Quicklight.Core.Docs.Formats.Code.JavaScriptTools(gate, level), new Quicklight.Core.Docs.Formats.Code.TypeScriptTools(gate, level),
+                new Quicklight.Core.Docs.Formats.Code.PythonTools(gate, level), new Quicklight.Core.Docs.Formats.Code.JavaTools(gate, level)]),
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
             // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),

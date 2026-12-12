@@ -7,9 +7,13 @@ namespace Quicklight.Core.Docs.Formats.Code;
 /// </summary>
 public static class Toolchain
 {
-    /// <summary>The full path of <paramref name="exe"/> (a name like "node", or "py.exe"): PATH with PATHEXT, then the known install folders. Null when absent.</summary>
+    /// <summary>
+    /// The full path of <paramref name="exe"/> (a name like "node", or "py.exe"): PATH with PATHEXT, then the known install folders. Null when absent.
+    /// "VsDevCmd" is <see cref="VsDevCmd()"/>, so a test's finder stands in for Visual Studio too.
+    /// </summary>
     public static string? Find(string exe)
     {
+        if (exe == "VsDevCmd") return VsDevCmd();
         if (exe.Length == 0 || exe.IndexOfAny(['\\', '/', ':']) >= 0) return null;
         var exts = Path.HasExtension(exe) ? [""]
             : (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries);
@@ -38,6 +42,8 @@ public static class Toolchain
             "node" or "npm" or "npx" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "nodejs")],
             "cargo" or "rustc" or "rustup" => [Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".cargo", "bin")],
             "dotnet" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "dotnet")],
+            "java" or "javac" => Environment.GetEnvironmentVariable("JAVA_HOME") is { Length: > 0 } jdk ? [Path.Combine(jdk, "bin")] : [],
+            "clang" or "clang++" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "LLVM", "bin")],
             _ => [],
         };
     }

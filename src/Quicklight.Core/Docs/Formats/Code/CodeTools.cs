@@ -39,7 +39,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     public abstract IReadOnlyList<DocFormat> Formats { get; }
 
     /// <summary>The format's name for people ("JavaScript").</summary>
-    protected string Language => FormatRouter.DisplayName(Formats[0]);
+    protected string Title => FormatRouter.DisplayName(Formats[0]);
 
     /// <summary>
     /// True: the check starts a program (edit mode only, in the run copy, asking first; <see cref="CheckAsync"/> gets the file's
@@ -48,14 +48,17 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     /// </summary>
     protected virtual bool CheckStartsProgram => true;
 
+    /// <summary>The risk the list gives a check that starts a program: Irreversible when it can run code the project defines.</summary>
+    protected virtual ToolRisk CheckRisk => ToolRisk.Write;
+
     /// <summary>Whether there is a <c>{p}_run</c>.</summary>
     protected virtual bool HasRun => true;
 
     /// <summary>English, for the model: what {p}_check does.</summary>
-    protected virtual string CheckDescription => $"Checks a {Language} file for errors without running it.";
+    protected virtual string CheckDescription => $"Checks a {Title} file for errors without running it.";
 
     /// <summary>English, for the model: what {p}_run does.</summary>
-    protected virtual string RunDescription => $"Runs a {Language} file.";
+    protected virtual string RunDescription => $"Runs a {Title} file.";
 
     /// <summary>The format's own tools, listed between the line tools and check/run (fixed order).</summary>
     protected virtual IEnumerable<AgentTool> MoreTools => [];
@@ -85,7 +88,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         var list = _txt.Tools.Select(t => t with { Name = Prefix + t.Name[3..] }).Concat(MoreTools).ToList();
         list.Add(CheckStartsProgram
             ? new($"{Prefix}_check", CheckDescription + " Edit mode only: it runs in a copy of the folder with the edits, the original folder is not touched. Asks the user first.",
-                Schema(new() { ["path"] = FileArg() }, "path"), ToolRisk.Write, AsksItself: true)
+                Schema(new() { ["path"] = FileArg() }, "path"), CheckRisk, AsksItself: true)
             : new($"{Prefix}_check", CheckDescription, Schema(new() { ["path"] = Prop("string", "File path (relative to the edit-mode folder; absolute outside edit mode)") }, "path"), ToolRisk.Read));
         if (HasRun)
             list.Add(new($"{Prefix}_run", RunDescription + $" Edit mode only: it runs in a copy of the folder with the edits; {RunLimit.TotalSeconds:0} seconds at most, no input. The program can still reach other files on the computer, and package installs change the real project. Asks the user first.",
@@ -96,8 +99,8 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     public string Describe(string name, JsonObject args)
     {
         var path = AgentDesktopTools.Clean(Opt(args, "path") ?? "", 60);
-        if (name == $"{Prefix}_check") return $"{Language} 검사: {path}";
-        if (name == $"{Prefix}_run") return $"{Language} 실행: {path}";
+        if (name == $"{Prefix}_check") return $"{Title} 검사: {path}";
+        if (name == $"{Prefix}_run") return $"{Title} 실행: {path}";
         return DescribeMore(name, args) ?? (Line(name) is { } txt ? _txt.Describe(txt, args) : name);
     }
 
@@ -144,7 +147,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         string.Join(", ", paths.Take(MaxListed).Select(p => AgentDesktopTools.Clean(p, 200))) + (paths.Count > MaxListed ? $" 외 {paths.Count - MaxListed}개" : "");
 
     /// <summary>A refusal when the file itself was changed inside a junctioned folder: the copy would run the old original.</summary>
-    static string? Stale(string rel, IReadOnlyList<string> notApplied) => !notApplied.Contains(rel, StringComparer.OrdinalIgnoreCase) ? null
+    protected static string? Stale(string rel, IReadOnlyList<string> notApplied) => !notApplied.Contains(rel, StringComparer.OrdinalIgnoreCase) ? null
         : $"이 파일은 실행 사본에서 원본으로 연결된 폴더({string.Join(", ", RunCopy.Linked.Order())} 같은 큰 폴더) 안에 있어, 수정 모드에서 고친 내용이 실행 사본에 반영되지 않습니다. "
           + "고치기 전 원본이 실행되므로 검사·실행하지 않았습니다. 그 폴더 밖의 파일로 옮겨 검사·실행하거나, 사용자에게 반영(ws_finish)을 부탁하세요.\n반영되지 않은 수정: " + List(notApplied);
 
@@ -153,7 +156,7 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         : "\n\n주의: 원본으로 연결된 큰 폴더 안의 수정은 실행 사본에 반영되지 않았습니다(실행 사본에는 고치기 전 원본이 있음): " + List(notApplied);
 
     /// <summary>The relative path of a file that exists in edit mode (a deleted one does not); without edit mode InvalidOperationException.</summary>
-    static string InRunCopy(EditWorkspace? ws, string path)
+    protected static string InRunCopy(EditWorkspace? ws, string path)
     {
         if (ws is null) throw new InvalidOperationException("검사와 실행은 " + NoWorkspace);
         var rel = ws.Resolve(path);
@@ -188,32 +191,88 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
     protected static string Local(EditWorkspace ws, string fullPath) => ".\\" + Path.GetRelativePath(RunCopy.Dir(ws), fullPath);
 
     /// <summary>
-    /// Runs <paramref name="program"/> in the run copy (built already) the way run_command runs a command: sensitive-file check,
-    /// consent with the whole command and folder, time limit (check 60 s, run 120 s), output cap, the process tree killed after.
-    /// A .exe is started directly with its arguments; a .cmd/.bat (npx.cmd) goes through <c>cmd.exe /d /s /c</c> with every
-    /// piece quoted, and then nothing may hold a character cmd would act on even in quotes (<c>" % ! ^ &amp; | &lt; &gt;</c>) or a control character.
+    /// The nearest file matching one of <paramref name="patterns"/> in the folder of <paramref name="fullPath"/> (a file in the
+    /// run copy) or above it, never above the run copy's top; as <see cref="Local"/> gives it, or null.
     /// </summary>
+    protected static string? Nearest(EditWorkspace ws, string fullPath, params string[] patterns)
+    {
+        var top = RunCopy.Dir(ws);
+        for (var dir = Path.GetDirectoryName(fullPath); dir is not null && SafePaths.Under(dir, top); dir = Path.GetDirectoryName(dir))
+            foreach (var pattern in patterns)
+                if (Directory.EnumerateFiles(dir, pattern).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } found) return Local(ws, found);
+        return null;
+    }
+
+    /// <summary>What a start is, for the consent card and the limits.</summary>
+    /// <param name="Label">The card says "{format} {Label}: command".</param>
+    /// <param name="Note">More lines for the card.</param>
+    /// <param name="Env">Environment variables added to the inherited ones.</param>
+    protected sealed record Job(string Label, ToolRisk Risk, TimeSpan Limit, string? Note = null, IReadOnlyDictionary<string, string>? Env = null);
+
+    /// <summary>A program and its arguments. <paramref name="VsDevCmd"/>: started by cmd.exe after that batch file has set up Visual Studio's environment.</summary>
+    protected sealed record Step(string Program, IReadOnlyList<string> Args, string? VsDevCmd = null);
+
+    /// <summary>A check that only analyzes.</summary>
+    protected static Job CheckJob => new("검사", ToolRisk.Write, CheckLimit);
+
+    /// <summary>Runs code.</summary>
+    protected static Job RunJob => new("코드 실행", ToolRisk.Irreversible, RunLimit,
+        "코드를 실행합니다. 실행한 프로그램은 컴퓨터의 다른 파일에도 접근할 수 있습니다.");
+
+    /// <summary>A check that goes through the project's own build, which runs what the project says: as risky as a run.</summary>
+    protected static Job BuildCheckJob => new("검사", ToolRisk.Irreversible, RunLimit,
+        "빌드 검사는 프로젝트가 정한 코드(빌드 스크립트 등)를 실행할 수 있습니다. 그 코드는 컴퓨터의 다른 파일에도 접근할 수 있습니다.");
+
     /// <param name="runsCode">A run (Irreversible, 120 s) rather than a check (Write, 60 s).</param>
-    protected async Task<string> ExecuteAsync(string program, IReadOnlyList<string> args, EditWorkspace ws, bool runsCode, CancellationToken ct)
+    protected Task<string> ExecuteAsync(string program, IReadOnlyList<string> args, EditWorkspace ws, bool runsCode, CancellationToken ct) =>
+        ExecuteAsync(ws, runsCode ? RunJob : CheckJob, ct, new Step(program, args));
+
+    /// <summary>
+    /// Runs the steps in the run copy (built already) the way run_command runs a command: sensitive-file check, one consent with
+    /// the whole command lines and the folder, then each step with the job's time limit, output cap and the process tree killed
+    /// after; a step that fails stops the rest. A .exe is started directly with its arguments; a .cmd/.bat (npx.cmd) or a
+    /// step needing VsDevCmd goes through <c>cmd.exe /d /s /c</c> with every piece quoted, and then nothing may hold a
+    /// character cmd would act on even in quotes (<c>" % ! ^ &amp; | &lt; &gt;</c>) or a control character.
+    /// </summary>
+    protected async Task<string> ExecuteAsync(EditWorkspace ws, Job job, CancellationToken ct, params Step[] steps)
     {
         var dir = RunCopy.Dir(ws);
-        bool shell = Path.GetExtension(program).ToLowerInvariant() is ".cmd" or ".bat";
-        foreach (var piece in args.Prepend(program))
-            if (piece.Any(char.IsControl) || shell && piece.IndexOfAny(['"', '%', '!', '^', '&', '|', '<', '>']) >= 0)
-                return $"명령에 쓸 수 없는 글자가 있어 실행하지 않았습니다: {AgentDesktopTools.Clean(piece, 200)}";
-        var line = string.Join(' ', args.Prepend(program).Select(a => shell || a.Length == 0 || a.Contains(' ') ? $"\"{a}\"" : a));
-        if (line.Length > MaxCommand) return $"명령이 너무 깁니다 ({line.Length}자, 최대 {MaxCommand}자).";
-        var hit = SensitiveFiles.InCommand(line, dir);
+        var lines = new List<(Step Step, bool Shell, string Line, string Full)>();
+        string? hit = null;
+        foreach (var step in steps)
+        {
+            bool shell = step.VsDevCmd is not null || Path.GetExtension(step.Program).ToLowerInvariant() is ".cmd" or ".bat";
+            foreach (var piece in step.Args.Prepend(step.Program).Append(step.VsDevCmd ?? ""))
+                if (piece.Any(char.IsControl) || shell && piece.IndexOfAny(['"', '%', '!', '^', '&', '|', '<', '>']) >= 0)
+                    return $"명령에 쓸 수 없는 글자가 있어 실행하지 않았습니다: {AgentDesktopTools.Clean(piece, 200)}";
+            var line = string.Join(' ', step.Args.Prepend(step.Program).Select(a => shell || a.Length == 0 || a.Contains(' ') ? $"\"{a}\"" : a));
+            var full = step.VsDevCmd is null ? line : $"call \"{step.VsDevCmd}\" -arch=x64 -no_logo >nul && {line}";
+            if (full.Length > MaxCommand) return $"명령이 너무 깁니다 ({full.Length}자, 최대 {MaxCommand}자).";
+            hit ??= SensitiveFiles.InCommand(line, dir); // without our own VsDevCmd prefix: its insides are not the model's
+            lines.Add((step, shell, line, full));
+        }
         if (hit is not null && _level() == PermissionLevel.Autonomous)
             return $"보안에 민감한 파일({hit})을 건드리는 명령이라 실행을 멈췄습니다. 이 명령이 꼭 필요하면 무엇을 왜 하려는지 사용자에게 설명하고 허락을 받으세요.";
-        var summary = $"{Language} {(runsCode ? "코드 실행" : "검사")}: {AgentDesktopTools.Clean(line, MaxCommand)}\n작업 폴더(실행 사본): {AgentDesktopTools.Clean(dir, 400)}"
-            + (runsCode ? "\n코드를 실행합니다. 실행한 프로그램은 컴퓨터의 다른 파일에도 접근할 수 있습니다." : "")
+        var summary = $"{Title} {job.Label}: {string.Join("\n이어서: ", lines.Select(l => AgentDesktopTools.Clean(l.Full, MaxCommand)))}"
+            + $"\n작업 폴더(실행 사본): {AgentDesktopTools.Clean(dir, 400)}"
+            + (job.Note is null ? "" : "\n" + job.Note)
             + (hit is null ? "" : "\n" + hit);
-        var request = new ConsentRequest(summary, runsCode ? ToolRisk.Irreversible : ToolRisk.Write, Sensitive: hit is not null);
-        if (consent is null || !await consent.ConfirmAsync(request, ct)) return "사용자가 거절했습니다";
-        var limit = runsCode ? RunLimit : CheckLimit;
-        var r = shell ? await ProcessRunner.ShellAsync(line, dir, limit, ct) : await ProcessRunner.RunAsync(program, args, dir, limit, ct);
-        var head = r.TimedOut ? $"{limit.TotalSeconds:0}초가 지나 중단했습니다" : $"종료 코드 {r.ExitCode}";
-        return r.Output.Length == 0 ? head + " (출력 없음)" : head + "\n" + r.Output;
+        if (consent is null || !await consent.ConfirmAsync(new ConsentRequest(summary, job.Risk, Sensitive: hit is not null), ct)) return "사용자가 거절했습니다";
+        var output = new List<string>();
+        for (int i = 0; ; i++)
+        {
+            var (step, shell, _, full) = lines[i];
+            var env = new Dictionary<string, string>(job.Env ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            // cmd.exe (and a check's program) must not take a program of the same name from the folder it works in.
+            if (shell || job.Risk != ToolRisk.Irreversible) env["NoDefaultCurrentDirectoryInExePath"] = "1";
+            if (step.VsDevCmd is not null) { env["VSCMD_START_DIR"] = dir; env["VSCMD_SKIP_SENDTELEMETRY"] = "1"; }
+            var r = shell ? await ProcessRunner.ShellAsync(full, dir, job.Limit, ct, env) : await ProcessRunner.RunAsync(step.Program, step.Args, dir, job.Limit, ct, env: env);
+            if (r.Output.Length > 0) output.Add(r.Output);
+            bool failed = r.TimedOut || r.ExitCode != 0;
+            if (!failed && i + 1 < lines.Count) continue;
+            var head = r.TimedOut ? $"{job.Limit.TotalSeconds:0}초가 지나 중단했습니다" : $"종료 코드 {r.ExitCode}";
+            if (failed && i + 1 < lines.Count) head = "앞 단계(컴파일)가 실패해 실행하지 않았습니다. " + head;
+            return output.Count == 0 ? head + " (출력 없음)" : head + "\n" + string.Join('\n', output);
+        }
     }
 }
