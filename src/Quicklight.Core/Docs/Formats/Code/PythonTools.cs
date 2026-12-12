@@ -20,6 +20,8 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
     static readonly TimeSpan CreateLimit = TimeSpan.FromSeconds(120), InstallLimit = TimeSpan.FromSeconds(300);
     static readonly string[] VenvNames = [".venv", "venv", "env"];
     static readonly string[] ProjectFiles = ["pyproject.toml", "requirements.txt"];
+    /// <summary>The Python install manager's "py" would otherwise download a missing Python by itself.</summary>
+    static readonly Dictionary<string, string> NoDownload = new() { ["PYTHON_MANAGER_AUTOMATIC_INSTALL"] = "false" };
 
     /// <summary>A name, extras, version clauses: nothing pip could read as an option, an address or a path.</summary>
     static readonly Regex Package = new(
@@ -65,7 +67,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
 
     protected override Task<string> CheckAsync(string fullPath, EditWorkspace? ws, CancellationToken ct)
     {
-        var job = CheckJob;
+        var job = CheckJob with { Env = NoDownload };
         if (SystemPython() is not var (python, pre))
         {
             if (Venv(ws!) is not { } venv) return Task.FromResult(NoPython);
@@ -85,7 +87,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         else return NoPython;
         var project = ProjectFiles.Where(f => File.Exists(Path.Combine(RunCopy.Dir(ws), f))).ToList();
         var head = "venv: " + (venv?.Folder ?? "없음 (컴퓨터의 Python)") + (project.Count == 0 ? "" : "\n프로젝트 파일: " + string.Join(", ", project));
-        var result = await ExecuteAsync(ws, RunJob, ct, new Step(python, [.. pre, "-u", .. NoCacheInFolder(ws), ".\\" + rel, .. SplitArgs(args)]));
+        var result = await ExecuteAsync(ws, RunJob with { Env = NoDownload }, ct, new Step(python, [.. pre, "-u", .. NoCacheInFolder(ws), ".\\" + rel, .. SplitArgs(args)]));
         return head + "\n" + result;
     }
 
@@ -120,7 +122,7 @@ public class PythonTools(IConsent? consent = null, Func<PermissionLevel>? level 
         if (there is not null) return "가상 환경이 이미 있습니다: " + there;
         if (SystemPython() is not var (python, pre)) return NoPython;
         RunCopy.Materialize(ws);
-        var job = new Job("가상 환경 만들기", ToolRisk.Write, CreateLimit, "원본 폴더에는 만들지 않고 Qutra 의 작업 공간에 만듭니다.");
+        var job = new Job("가상 환경 만들기", ToolRisk.Write, CreateLimit, "원본 폴더에는 만들지 않고 Qutra 의 작업 공간에 만듭니다.", NoDownload);
         return await ExecuteAsync(ws, job, ct, new Step(python, [.. pre, "-I", "-m", "venv", Made(ws)]));
     }
 

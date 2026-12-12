@@ -27,7 +27,7 @@ public class CTools(IConsent? consent = null, Func<PermissionLevel>? level = nul
 
     /// <summary>The options every compile gets; C++ differs only in the standard.</summary>
     protected virtual string[] Flags(Compiler c) =>
-        c.Name == "cl" ? ["/nologo", "/W4", "/utf-8", "/EHsc", "/std:c17"] : ["-Wall", "-Wextra", "-std=c17"];
+        c.Name == "cl" ? ["/nologo", "/W4", "/utf-8", "/EHsc", "/diagnostics:column", "/std:c17"] : ["-Wall", "-Wextra", "-std=c17"];
 
     protected override string CheckDescription => $"Compiles one {Title} file with warnings to report errors, without building or running it.";
 

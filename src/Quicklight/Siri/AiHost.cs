@@ -63,7 +63,8 @@ public sealed class AiHost : IConsent, IDisposable
                 new Quicklight.Core.Docs.Formats.HtmlTools(), new Quicklight.Core.Docs.Formats.CssTools(),
                 new Quicklight.Core.Docs.Formats.Code.JsonTools(), new Quicklight.Core.Docs.Formats.Code.JavaScriptTools(gate, level), new Quicklight.Core.Docs.Formats.Code.TypeScriptTools(gate, level),
                 new Quicklight.Core.Docs.Formats.Code.PythonTools(gate, level), new Quicklight.Core.Docs.Formats.Code.JavaTools(gate, level),
-                new Quicklight.Core.Docs.Formats.Code.CTools(gate, level), new Quicklight.Core.Docs.Formats.Code.CppTools(gate, level)]),
+                new Quicklight.Core.Docs.Formats.Code.CTools(gate, level), new Quicklight.Core.Docs.Formats.Code.CppTools(gate, level),
+                new Quicklight.Core.Docs.Formats.Code.CSharpTools(gate, level), new Quicklight.Core.Docs.Formats.Code.RustTools(gate, level)]),
             // 이전 방식(브라우저 검색): search 결과의 web_search 행을 open 으로 브라우저에 띄움. WebSearchTools 로 대체.
             // new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true))),
             new McpToolSource(new McpServer(_toolEngine, everything, new McpServer.Options(AllowOpen: true, WebSearchRows: false))),

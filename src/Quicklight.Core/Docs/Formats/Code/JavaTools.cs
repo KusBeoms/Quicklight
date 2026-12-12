@@ -24,13 +24,14 @@ public class JavaTools(IConsent? consent = null, Func<PermissionLevel>? level = 
 
     static bool Built(EditWorkspace ws, string fullPath) => Nearest(ws, fullPath, "pom.xml", "build.gradle", "build.gradle.kts") is not null;
 
-    protected override Task<string> CheckAsync(string fullPath, EditWorkspace? ws, CancellationToken ct)
+    protected override async Task<string> CheckAsync(string fullPath, EditWorkspace? ws, CancellationToken ct)
     {
-        if (Built(ws!, fullPath)) return Task.FromResult(BuildTool);
-        if (Find("javac") is not { } javac) return Task.FromResult(NoJdk);
+        if (Built(ws!, fullPath)) return BuildTool;
+        if (Find("javac") is not { } javac) return NoJdk;
         var temp = Path.Combine(ws!.Sandbox, "javac");
         var none = Directory.CreateDirectory(Path.Combine(temp, "none")).FullName;
-        return ExecuteAsync(javac, ["-proc:none", "-processorpath", none, "-d", Path.Combine(temp, "out"), Local(ws, fullPath)], ws, runsCode: false, ct);
+        var result = await ExecuteAsync(javac, ["-proc:none", "-processorpath", none, "-d", Path.Combine(temp, "out"), Local(ws, fullPath)], ws, runsCode: false, ct);
+        return CodeDiagnostics.Tidy(result, RunCopy.Dir(ws));
     }
 
     protected override Task<string> RunAsync(string rel, string? args, EditWorkspace ws, CancellationToken ct)

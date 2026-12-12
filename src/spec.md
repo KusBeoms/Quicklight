@@ -238,23 +238,35 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
   | py_install | packages 또는 requirements | Irreversible, AsksItself |
   | c_check / cpp_check | path | Write, AsksItself |
   | c_run / cpp_run | path, args? | Irreversible, AsksItself |
+  | cs_check, rs_check | path | Irreversible, AsksItself (rs_check 가 rustc 면 확인은 Write) |
+  | cs_run / rs_run | path, args? | Irreversible, AsksItself |
 
   - **JSON** (`JsonTools`): `System.Text.Json` 만 씁니다. `Utf8JsonReader`(주석·끝 쉼표 불허)로 먼저 훑어 첫 오류나 같은 객체 안 중복 키를 `줄 L, 열 C` 로 알립니다(`JsonException.LineNumber`/`BytePositionInLine` 을 1부터, 열은 바이트가 아니라 글자 수라 한글도 한 칸). 문제가 있으면 쓰지 않습니다. JSON Pointer 는 RFC 6901(`""` 문서 전체, `~1`→`/`, `~0`→`~`, 배열 번호는 앞 0 없는 숫자). `json_set` 은 있으면 바꾸고, 객체에 없는 키는 끝에 더하고, 배열은 번호 = 길이나 `-` 이면 끝에 더합니다. 쓸 때는 `JsonNode` 를 직접 찍습니다: 들여쓰기는 파일의 첫 들여쓴 줄(탭 또는 공백 n칸, 들여쓴 줄이 없으면 여러 줄이면 2칸·한 줄이면 한 줄), `": "`, 키 순서 유지, 숫자는 읽은 글자 그대로(`12345678901234567890`, `1.0`, `1e400` 이 double 을 거치지 않음), 문자열은 한글을 그대로 두고 필요한 것만 이스케이프(원래 `é` 처럼 쓴 이스케이프는 글자로 바뀜). 줄 끝·BOM·인코딩·마지막 줄바꿈은 `TextFile`/`FormatKit.EditText` 가 지킵니다. 문서 전체를 다시 찍으므로 들여쓰기 규칙과 다른 띄어쓰기는 고르게 바뀝니다.
   - **JavaScript / TypeScript** (`JavaScriptTools`, 그것을 물려받는 `TypeScriptTools`): node 가 없으면 `Node.js 가 설치되어 있지 않습니다…`(npx 가 없을 때도). ts 는 `npx --no-install` 이 찾을 자리(실행 사본의 `node_modules\.bin\tsc.cmd`·`tsx.cmd`, 그다음 PATH)에 없으면 설치 방법을 안내하고 띄우지 않습니다. `.js` 는 TS 프로젝트 안에서도 js_* 입니다.
   - **Python** (`PythonTools`):
     - 도구: `py_check`(Write), `py_run`(Irreversible), `py_venv_create`(Write), `py_install(packages | requirements)`(Irreversible). 모두 `AsksItself`.
     - 인터프리터: 실행 사본의 `.venv`, `venv`, `env` 의 `Scripts\python.exe` → `py_venv_create` 가 만든 `sandbox\<id>\venv` → `py -3` → `python`. 만든 가상 환경은 실행 사본 밖에 두어 `Materialize` 가 지우지 않습니다(원본에는 생기지 않고 `ws_finish` 로 옮겨지지 않음).
+    - 모든 Python 실행에 `PYTHON_MANAGER_AUTOMATIC_INSTALL=false`(Python 설치 관리자의 `py` 가 없는 Python 을 저절로 내려받지 않게).
     - `py_check`: `python -I -X pycache_prefix=<sandbox>\pycache -m py_compile .\파일`. 컴퓨터의 Python(`py -3`, `python`)을 먼저 씁니다. 폴더의 가상 환경 `python.exe` 는 폴더에 든 프로그램이라, 컴퓨터에 Python 이 없어 그것을 쓸 때는 위험도를 Irreversible 로 올립니다. `-I` 는 폴더의 `py_compile.py`/`venv.py`/`pip` 가 표준 모듈 대신 실행되지 않게 합니다.
     - `py_run`: `python -u -X pycache_prefix=… .\파일 인자`. 결과 머리에 `venv: <경로>` 와 실행 사본 맨 위의 `pyproject.toml`/`requirements.txt`. `-X pycache_prefix` 는 원본으로 연결된 `__pycache__` 에 고친 소스의 컴파일 결과가 쓰이지 않게 합니다.
     - `py_venv_create`: `python -I -m venv <sandbox>\venv`. 원본에 `Scripts\python.exe` 나 `pyvenv.cfg` 가 있는 `.venv`/`venv`/`env`, 또는 만든 것이 있으면 `이미 있습니다`. 120초.
     - `py_install`: `<venv>\Scripts\python.exe -I -m pip install --disable-pip-version-check …`, 300초. 원본의 가상 환경이면 정션이 아니라 원본 경로로 부릅니다(pip 이 설치하는 실행 파일에 그 경로를 적으므로, 실행 사본 경로를 적으면 샌드박스를 지운 뒤 깨짐). 가상 환경이 없으면 설치하지 않습니다(컴퓨터의 Python 에는 설치하지 않음). `packages` 는 이름·extras·버전 조건만(옵션, URL, `@`, 경로, 압축 파일 이름 거절, 30개까지). `requirements` 는 작업 폴더 안의 파일만이며 카드에 내용(20줄까지)을 보입니다.
   - **Java** (`JavaTools`): `java_check` = `javac -proc:none -processorpath <sandbox>\javac\none -d <sandbox>\javac\out .\파일`(Write), `java_run` = `java .\파일 인자`(단일 파일 실행, JDK 11+). `-proc:none` 만으로는 클래스 경로(작업 폴더)의 javac 플러그인(`META-INF/services/com.sun.source.util.Plugin`, `autoStart`)이 로드되어 실행되므로(JDK 20 에서 확인) 프로세서 경로를 빈 폴더로 둡니다. 파일에서 작업 폴더까지 `pom.xml`/`build.gradle[.kts]` 가 있으면 빌드 도구 안내만 합니다. JDK 는 PATH, `%JAVA_HOME%\bin`.
   - **C / C++** (`CTools`, 그것을 물려받는 `CppTools`): `c_check`/`cpp_check`(Write), `c_run`/`cpp_run`(Irreversible). `CppTools` 는 `Language`(`"c++"`)와 `Flags` 의 표준(`c17` → `c++20`)만 바꿉니다.
-    - 컴파일러: Visual Studio 의 `cl`(`Find("VsDevCmd")` = `Toolchain.VsDevCmd()`) → `clang`/`clang++` → `gcc`/`g++`. `cl` 은 `cmd /d /s /c "call "VsDevCmd.bat" -arch=x64 -no_logo >nul && "cl" …"`(`VSCMD_START_DIR` 로 작업 폴더 유지)라 조각에 `" % ! ^ & | < >` 가 있으면 실행하지 않습니다. `NoDefaultCurrentDirectoryInExePath=1` 이라 작업 폴더의 `cl.bat` 같은 것이 대신 실행되지 않습니다.
-    - 옵션: `cl` 은 `/nologo /W4 /utf-8 /EHsc /std:c17`, 나머지는 `-Wall -Wextra -std=c17`. 검사는 `/Zs`(+`/TC`·`/TP`) 또는 `-fsyntax-only -x c|c++`.
+    - 컴파일러: Visual Studio 의 `cl`(`Find("VsDevCmd")` = `Toolchain.VsDevCmd()`) → `clang`/`clang++` → `gcc`/`g++`. `cl` 은 `cmd /d /s /c "call "VsDevCmd.bat" -arch=x64 -no_logo >nul && "cl" …"`(`VSCMD_START_DIR` 로 작업 폴더 유지)라 조각에 `" % ! ^ & | < >` 가 있으면 실행하지 않습니다. `NoDefaultCurrentDirectoryInExePath=1` 이라 작업 폴더의 `cl.bat` 같은 것이 대신 실행되지 않습니다. 그러면 VsDevCmd.bat 이 이름으로 부르는 `vswhere.exe` 를 못 찾으므로 그 설치 폴더(`%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`)를 PATH 앞에 더합니다.
+    - 옵션: `cl` 은 `/nologo /W4 /utf-8 /EHsc /diagnostics:column /std:c17`, 나머지는 `-Wall -Wextra -std=c17`. 검사는 `/Zs`(+`/TC`·`/TP`) 또는 `-fsyntax-only -x c|c++`.
     - 실행: `.ql-build\main.exe` 로 컴파일(먼저 있던 것은 지움)하고 성공해야 실행합니다. 확인은 한 번이고 카드에 두 명령이 다 보입니다. `.ql-build` 는 실행 사본에만 있고 다음 `Materialize` 때 지워집니다.
     - `CodeDiagnostics.Tidy`: MSVC/MSBuild `파일(줄,열): error …` 와 gcc/clang/rustc/javac `파일:줄:열: error: …` 를 `파일:줄:열: 메시지` 로(열이 없으면 `파일:줄:`), 실행 사본 안 파일은 상대 경로로, 끝의 `[프로젝트]` 는 떼고 같은 줄은 한 번만.
     - 파일에서 작업 폴더까지 `CMakeLists.txt`/`compile_commands.json` 이 있으면 결과 머리에 `CMake 프로젝트: 이 도구는 파일 하나만 컴파일합니다`.
+  - **C#** (`CSharpTools`): 파일 폴더에서 작업 폴더까지 가장 가까운 `.csproj`(한 폴더에 여럿이면 이름순 첫 것), 없으면 `프로젝트 파일(.csproj)이 필요합니다`. `cs_check` = `dotnet build <csproj> --nologo -v q --artifacts-path <sandbox>\artifacts`, `cs_run` = `dotnet run --project <csproj> --artifacts-path … -- 인자`. 둘 다 Irreversible(MSBuild 대상 등 프로젝트가 정한 코드가 실행됨).
+    - 출력: 실행 사본의 `bin`/`obj` 는 원본으로 가는 정션이라 `--artifacts-path` 와 환경 변수 `ArtifactsPath` 로 `<sandbox>\artifacts` 에 만듭니다. .NET SDK 8 의 `dotnet run` 은 옵션만 주면 실행할 exe 를 프로젝트의 `bin` 에서 찾아 원본의 옛 빌드를 실행하므로 환경 변수가 꼭 필요합니다(SDK 8.0.412 에서 확인). 원본 `obj` 의 생성 파일은 컴파일에 섞이지 않습니다(확인). 프로젝트가 `OutputPath` 를 직접 정하면 그 설정을 따릅니다.
+    - 부를 때마다 `artifacts` 를 지우고 처음부터 빌드합니다: 실행 취소로 소스의 시각이 옛것으로 돌아가면 증분 빌드가 낡은 결과를 씁니다.
+    - 내려받지 않음: 환경 변수 `RestoreSources=<sandbox>\nuget-offline`(빈 폴더)라 복원은 PC의 NuGet 캐시만 씁니다. 없는 패키지(`NU1101` 등)는 원본에서 사용자가 `dotnet restore` 하라고 알립니다.
+    - 오류 줄은 `CodeDiagnostics.Tidy` 로 정리합니다.
+  - **Rust** (`RustTools`, `rs_check`/`rs_run`): 파일 폴더에서 작업 폴더까지 `Cargo.toml` 이 있으면 `cargo check --offline --manifest-path <toml>` / `cargo run --offline --manifest-path <toml> -- 인자`, 없으면 `rustc --edition 2021 --error-format short --crate-name main` 으로 검사(`--emit=metadata --out-dir .ql-build`, Write), 실행(`-o .ql-build\main.exe` 뒤 실행).
+    - cargo 는 `build.rs` 와 매크로를 실행하므로 `cargo check` 도 Irreversible. `rust-toolchain(.toml)` 이 있으면 폴더 안의 도구 모음을 가리킬 수 있어 rustc 검사도 Irreversible. 목록의 `rs_check` 위험도는 높은 쪽(Irreversible)이고 확인 카드가 실제 값입니다.
+    - 환경 변수: `CARGO_TARGET_DIR=<sandbox>\target`(실행 사본의 `target` 은 원본 정션), `RUSTUP_AUTO_INSTALL=0`(도구 모음을 저절로 설치하지 않음).
+    - cargo 를 부르기 전에 실행 사본의 `*.rs` 수정 시각을 지금으로 바꿉니다(링크 안은 제외): 실행 취소로 시각이 옛것이 되면 cargo 가 바뀌지 않았다고 봅니다. 의존 크레이트는 다시 빌드하지 않습니다.
 
 ### HTML, CSS
 

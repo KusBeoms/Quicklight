@@ -265,7 +265,14 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
             var env = new Dictionary<string, string>(job.Env ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
             // cmd.exe (and a check's program) must not take a program of the same name from the folder it works in.
             if (shell || job.Risk != ToolRisk.Irreversible) env["NoDefaultCurrentDirectoryInExePath"] = "1";
-            if (step.VsDevCmd is not null) { env["VSCMD_START_DIR"] = dir; env["VSCMD_SKIP_SENDTELEMETRY"] = "1"; }
+            if (step.VsDevCmd is not null)
+            {
+                env["VSCMD_START_DIR"] = dir;
+                env["VSCMD_SKIP_SENDTELEMETRY"] = "1";
+                // VsDevCmd.bat calls vswhere.exe by name from the installer's folder, which the line above stops it finding there.
+                env["PATH"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer")
+                    + ";" + Environment.GetEnvironmentVariable("PATH");
+            }
             var r = shell ? await ProcessRunner.ShellAsync(full, dir, job.Limit, ct, env) : await ProcessRunner.RunAsync(step.Program, step.Args, dir, job.Limit, ct, env: env);
             if (r.Output.Length > 0) output.Add(r.Output);
             bool failed = r.TimedOut || r.ExitCode != 0;
