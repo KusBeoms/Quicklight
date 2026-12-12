@@ -228,6 +228,62 @@ public class AgentLoopTests
         Assert.Single(tools.Calls);
     }
 
+    static string[] ToolNames(JsonObject request) =>
+        request["tools"]?.AsArray().Select(t => t!["function"]!["name"]!.GetValue<string>()).ToArray() ?? [];
+
+    [Fact]
+    public async Task Tools_refresh_between_steps()
+    {
+        var dir = Directory.CreateTempSubdirectory("ql-loop-").FullName;
+        try
+        {
+            var root = Directory.CreateDirectory(Path.Combine(dir, "root")).FullName;
+            var sessions = new Quicklight.Core.Docs.EditSessions(Path.Combine(dir, "sb"), dir, File.Delete);
+            var consent = new FakeConsent(true);
+            var tools = new Quicklight.Core.Docs.WorkspaceTools(sessions, new PermissionGate(consent, () => PermissionLevel.Read));
+            var args = new JsonObject { ["folder"] = root }.ToJsonString();
+            var handler = new Scripted(Call("start_edit_mode", args), Call("ws_read", """{"path":".env"}""", "c2"), Answer("ok"));
+            var (session, store, _) = Create(handler, tools, consent);
+            var conv = store.Create();
+
+            await session.AskAsync(conv, "문서 고쳐 줘", null, default);
+
+            Assert.Equal(["start_edit_mode"], ToolNames(handler.Requests[0]));
+            Assert.Contains("ws_list", ToolNames(handler.Requests[1]));
+            Assert.DoesNotContain("start_edit_mode", ToolNames(handler.Requests[1]));
+            Assert.Equal(handler.Requests[1]["tools"]!.ToJsonString(), handler.Requests[2]["tools"]!.ToJsonString()); // unchanged list: same JSON
+            Assert.NotNull(sessions.For(conv.Id));
+            // A relative path in edit mode is resolved against the workspace for the sensitive-file check.
+            Assert.True(consent.Requests[^1].Sensitive);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task Prepare_gets_the_conversation_once_per_question()
+    {
+        var tools = new PreparedTools();
+        var handler = new Scripted(Call("look"), Answer("ok"));
+        var (session, store, _) = Create(handler, tools);
+        var conv = store.Create();
+
+        await session.AskAsync(conv, "봐 줘", [new Attachment("file", @"C:\x.txt")], default);
+
+        var turn = Assert.Single(tools.Turns);
+        Assert.Equal(conv.Id, turn.ConversationId);
+        Assert.Equal("봐 줘", turn.UserText);
+        Assert.Single(turn.Attachments);
+    }
+
+    sealed class PreparedTools : IAgentTools
+    {
+        public List<TurnContext> Turns { get; } = [];
+        public IReadOnlyList<AgentTool> Tools { get; } = [Read()];
+        public void Prepare(TurnContext turn) => Turns.Add(turn);
+        public Task<string> CallAsync(string name, JsonObject args, CancellationToken ct) => Task.FromResult("ok");
+        public string Describe(string name, JsonObject args) => name;
+    }
+
     [Fact]
     public async Task An_unknown_tool_and_bad_arguments_become_results_not_crashes()
     {

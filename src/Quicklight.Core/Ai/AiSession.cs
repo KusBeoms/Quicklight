@@ -75,7 +75,7 @@ public sealed partial class AiSession : IDisposable
             var reply = await RunAsync(() =>
             {
                 if (loading) Raise(AiState.Working); // the model is up now
-                return AnswerAsync(conv, ct);
+                return AnswerAsync(conv, new TurnContext(conv.Id, text, attachments ?? []), ct);
             }, ct);
             _store.Add(conv, reply);
             Raise(reply.IsError ? AiState.Error : AiState.Answer);
@@ -144,15 +144,17 @@ public sealed partial class AiSession : IDisposable
         }
     }
 
-    async Task<ChatMessage> AnswerAsync(Conversation conv, CancellationToken ct)
+    async Task<ChatMessage> AnswerAsync(Conversation conv, TurnContext turn, CancellationToken ct)
     {
-        // Asked again each question: a tool set can come and go (computer control is unusable once Windows blocks it).
-        var tools = new Dictionary<string, (IAgentTools Source, AgentTool Tool)>();
-        foreach (var t in _tools.OrderBy(t => t.Priority)) foreach (var x in t.Tools) tools.TryAdd(x.Name, (t, x)); // the first one wins
+        foreach (var t in _tools) t.Prepare(turn);
         var messages = BuildMessages(conv);
-        var toolsJson = ToolsJson(tools.Values.Select(x => x.Tool).ToList());
         for (int step = 0; step < MaxSteps; step++)
         {
+            // Asked again each step: a tool set can come and go (computer control is unusable once Windows blocks it, edit
+            // mode brings its tools once started). The same list gives the same JSON, so the prompt cache holds.
+            var tools = new Dictionary<string, (IAgentTools Source, AgentTool Tool)>();
+            foreach (var t in _tools.OrderBy(t => t.Priority)) foreach (var x in t.Tools) tools.TryAdd(x.Name, (t, x)); // the first one wins
+            var toolsJson = ToolsJson(tools.Values.Select(x => x.Tool).ToList());
             FitContext(messages);
             var message = await ChatAsync(messages, toolsJson, ct);
             if (message["tool_calls"] is not JsonArray { Count: > 0 } calls)
@@ -204,11 +206,11 @@ public sealed partial class AiSession : IDisposable
         {
             // Every tool goes through the consent (the permission gate decides by level), a request on a sensitive file at every
             // level. One that asks inside owns its consent, the sensitive check included, so it is not asked twice. Without a
-            // consent handler only reading tools on files that are not sensitive run. No working folder yet: only absolute
-            // paths in the arguments count.
+            // consent handler only reading tools on files that are not sensitive run. Relative paths count against the
+            // set's own base folder (edit mode's workspace); without one only absolute paths do.
             if (!found.Tool.AsksItself)
             {
-                var sensitive = SensitiveFiles.InArgs(args, null);
+                var sensitive = SensitiveFiles.InArgs(args, found.Source.PathBase);
                 var summary = found.Source.Describe(name, args) + (sensitive is null ? "" : "\n" + sensitive);
                 bool allowed = _consent is null ? found.Tool.ReadOnly && sensitive is null
                     : await _consent.ConfirmAsync(new ConsentRequest(summary, found.Tool.Risk, sensitive is not null), ct);
@@ -384,7 +386,7 @@ public sealed partial class AiSession : IDisposable
 
     static readonly System.Text.Json.JsonWriterOptions WireOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>The tool list in the OpenAI shape; built once per question, not per step.</summary>
+    /// <summary>The tool list in the OpenAI shape, in list order (stable, so an unchanged list serializes the same).</summary>
     static JsonArray? ToolsJson(List<AgentTool> tools) => tools.Count == 0 ? null : new JsonArray(tools.Select(t => (JsonNode)new JsonObject
     {
         ["type"] = "function",

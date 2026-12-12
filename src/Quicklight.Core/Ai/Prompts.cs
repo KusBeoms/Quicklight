@@ -28,7 +28,9 @@ public static class Prompts
         "check it with get_context or look_at_screen first instead of asking back. Ask the user before anything that cannot be undone.\n" +
         "Tools are listed in order of preference: use the earliest one that can do the job, and the screen-control tools (ui_*) only when no other can. " +
         "For information from the web (news, weather, prices) use the web search tool. Do not open a browser or a web page for it unless the user asks you to open one; " +
-        "if the search fails, tell the user why.";
+        "if the search fails, tell the user why.\n" +
+        "To create or change documents, first pick the folder with start_edit_mode, then write every path relative to that folder. " +
+        "When the edits are done, show them with ws_diff, and call ws_finish only when the user asks to apply, save or discard.";
 
     /// <summary>The conversation on a model reached over the network: the same, without saying it runs on this PC.</summary>
     public static readonly string ChatRemote = Chat.Replace(", running only on this PC", "");
