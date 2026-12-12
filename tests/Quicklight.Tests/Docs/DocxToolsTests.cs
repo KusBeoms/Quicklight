@@ -553,4 +553,118 @@ public class DocxToolsTests : IDisposable
         Assert.Contains("바꾼 개수: 1", r);
         Assert.Equal(":머리말", Current(_f.Sessions.For("c1")!, "a.docx", 0));
     }
+
+    // ---------- files that do not exist yet (R20) ----------
+
+    static JsonObject Path_(string path) => new() { ["path"] = path };
+
+    [Fact]
+    public async Task Open_document_on_a_new_docx_name_activates_the_docx_tools_and_names_docx_new()
+    {
+        var ws = _f.Start();
+        var t = Framework("만들어 줘");
+        Assert.Equal(["open_document"], t.Tools.Select(x => x.Name));
+
+        var r = await t.CallAsync("open_document", Path_("new.docx"), default);
+
+        Assert.Contains("파일이 아직 없습니다", r);
+        Assert.Contains("docx_new", r);
+        Assert.DoesNotContain("start_edit_mode", r);
+        Assert.Equal(["open_document", .. _docx.Tools.Select(x => x.Name)], t.Tools.Select(x => x.Name));
+        Assert.Empty(ws.Changes());
+        // the next question of the conversation still has them
+        t.Prepare(new TurnContext("c1", "계속", []));
+        Assert.Contains("docx_new", t.Tools.Select(x => x.Name));
+        Assert.Contains("새 문서를 만들었습니다", await t.CallAsync("docx_new", Path_("new.docx"), default));
+        Assert.Equal(ChangeKind.Added, Assert.Single(ws.Changes()).Kind);
+    }
+
+    [Fact]
+    public async Task Open_document_on_a_new_docx_name_outside_edit_mode_points_to_start_edit_mode()
+    {
+        var t = Framework("만들어 줘");
+
+        var r = await t.CallAsync("open_document", Path_(Path.Combine(_f.Outside, "new.docx")), default);
+
+        Assert.Contains("docx_new", r);
+        Assert.Contains("start_edit_mode", r);
+        Assert.Contains("docx_new", t.Tools.Select(x => x.Name));
+        Assert.Contains("start_edit_mode", await t.CallAsync("docx_new", Path_("new.docx"), default));
+        Assert.False(File.Exists(Path.Combine(_f.Outside, "new.docx")));
+    }
+
+    [Fact]
+    public async Task Open_document_refuses_paths_that_escape_or_cannot_be_made_and_unknown_extensions()
+    {
+        _f.Start();
+        var t = Framework("만들어 줘");
+
+        Assert.Contains("'..'", await t.CallAsync("open_document", Path_(@"..\x.docx"), default));
+        Assert.Contains("파일이 없습니다", await t.CallAsync("open_document", Path_(Path.Combine(_f.Outside, "x.docx")), default));
+        Assert.Contains("네트워크", await t.CallAsync("open_document", Path_(@"\\ql-no-such-host\share\x.docx"), default));
+        Assert.Contains("파일이 없습니다", await t.CallAsync("open_document", Path_("new.xyz"), default));
+        Assert.Contains("파일이 없습니다", await t.CallAsync("open_document", Path_("new.md"), default)); // no *_new tool for Markdown
+        Assert.Equal(["open_document"], t.Tools.Select(x => x.Name));
+    }
+
+    [Fact]
+    public async Task A_deleted_docx_name_can_be_made_again()
+    {
+        Sample();
+        var ws = _f.Start();
+        ws.Delete("a.docx");
+        var t = Framework("만들어 줘");
+
+        Assert.Contains("파일이 아직 없습니다", await t.CallAsync("open_document", Path_("a.docx"), default));
+        Assert.Contains("새 문서를 만들었습니다", await t.CallAsync("docx_new", Path_("a.docx"), default));
+
+        Assert.True(ws.Exists("a.docx"));
+        Assert.Empty(DocxSample.Blocks(ws.PathToRead("a.docx")));
+    }
+
+    [Theory]
+    [InlineData("보고서.docx 만들어줘")]
+    [InlineData("\"보고서.docx\" 만들어줘")]
+    [InlineData("보고서.docx를 만들어줘")]
+    [InlineData("sub/보고서.docx 만들어줘")]
+    [InlineData("워드(.docx)로 만들어줘")]
+    [InlineData(".docx 파일 하나 만들어줘")]
+    public void A_mentioned_docx_name_or_extension_activates_docx_before_the_file_exists(string text)
+    {
+        Assert.Equal(["open_document", .. _docx.Tools.Select(x => x.Name)], Framework(text).Tools.Select(x => x.Name));
+        _f.Start();
+        Assert.Equal(["open_document", .. _docx.Tools.Select(x => x.Name)], Framework(text).Tools.Select(x => x.Name));
+    }
+
+    [Theory]
+    [InlineData("보고서 만들어줘")]
+    [InlineData("docx 라는 말만 해도")]
+    [InlineData("a.xyz 만들어줘")]
+    [InlineData("README.md 만들어줘")]
+    [InlineData("버전 1.2.4 에서 만들어줘")]
+    [InlineData("example.com 에 접속")]
+    public void Text_without_a_creatable_file_activates_nothing(string text)
+    {
+        Assert.Equal(["open_document"], Framework(text).Tools.Select(x => x.Name));
+        _f.Start();
+        Assert.Equal(["open_document"], Framework(text).Tools.Select(x => x.Name));
+    }
+
+    [Fact]
+    public void A_mention_that_leaves_the_folder_or_is_a_network_path_activates_nothing_and_does_not_touch_the_disk()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var text in new[] { "\"\\\\ql-no-such-host\\share\\x.docx\" 만들어줘", "\"//ql-no-such-host/share/x.docx\" 만들어줘", "\"\\\\?\\C:\\x.docx\" 만들어줘", @"\\ql-no-such-host\share\x.docx 만들어줘" })
+            Assert.Equal(["open_document"], Framework(text).Tools.Select(x => x.Name));
+        _f.Start();
+        foreach (var text in new[] { "\"..\\x.docx\" 만들어줘", $"\"{Path.Combine(_f.Outside, "x.docx")}\" 만들어줘", "\"\\\\ql-no-such-host\\share\\x.docx\" 만들어줘" })
+            Assert.Equal(["open_document"], Framework(text).Tools.Select(x => x.Name));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3)); // a probe of the host would wait for the network
+    }
+
+    [Fact]
+    public void An_attachment_that_does_not_exist_still_activates_nothing()
+    {
+        Assert.Equal(["open_document"], Framework("만들어 줘", new Attachment("file", Path.Combine(_f.Outside, "none.docx"))).Tools.Select(x => x.Name));
+    }
 }
