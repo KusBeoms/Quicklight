@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using Quicklight.Core.Ai;
 using Quicklight.Core.Docs;
@@ -552,6 +553,126 @@ public class DocxToolsTests : IDisposable
         Assert.StartsWith("기준: ", r);
         Assert.Contains("바꾼 개수: 1", r);
         Assert.Equal(":머리말", Current(_f.Sessions.For("c1")!, "a.docx", 0));
+    }
+
+    // ---------- boundaries inside a paragraph ----------
+
+    static W.Paragraph TabParagraph() => new(new W.Run(new W.Text("이름")), new W.Run(new W.TabChar()), new W.Run(new W.Text("날짜")));
+
+    static string ParagraphText(EditWorkspace ws, string rel, int index)
+    {
+        using var doc = WordprocessingDocument.Open(ws.PathToRead(rel), false);
+        return OpenXmlText.TextOf(doc.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().ElementAt(index));
+    }
+
+    [Fact]
+    public async Task Read_shows_tabs_and_line_breaks_on_one_line()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(TabParagraph(),
+            new W.Paragraph(new W.Run(new W.Text("윗줄")), new W.Run(new W.Break()), new W.Run(new W.Text("아랫줄")))));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_read", ws, new { path = "a.docx" });
+
+        Assert.Contains("1 [Normal] 이름\\t날짜", r);
+        Assert.Contains("2 [Normal] 윗줄\\n아랫줄", r);
+        Assert.Equal(3, r.Split('\n').Length); // the header and one line per paragraph
+    }
+
+    [Fact]
+    public async Task A_match_across_a_tab_is_skipped_and_reported_and_nothing_is_written()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(TabParagraph()));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "이름날짜", replace = "X" });
+
+        Assert.Contains("바꾼 개수: 0", r);
+        Assert.Contains("1곳은 건너뛰었습니다", r);
+        Assert.Empty(ws.Changes());
+        Assert.Equal(0, ws.Undo(1));
+    }
+
+    [Fact]
+    public async Task A_match_on_one_side_of_a_tab_is_replaced_and_the_tab_survives()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(TabParagraph(), TabParagraph()));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "이름", replace = "성명" });
+
+        Assert.Contains("바꾼 개수: 2", r);
+        Assert.Equal("성명\t날짜", ParagraphText(ws, "a.docx", 0));
+        Assert.Equal("성명\t날짜", ParagraphText(ws, "a.docx", 1));
+    }
+
+    [Fact]
+    public async Task Replacing_next_to_a_skipped_match_reports_both()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(TabParagraph(), DocxSample.P("이름날짜")));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "이름날짜", replace = "X" });
+
+        Assert.Contains("바꾼 개수: 1", r);
+        Assert.Contains("1곳은 건너뛰었습니다", r);
+        Assert.Equal("이름\t날짜", ParagraphText(ws, "a.docx", 0));
+        Assert.Equal("X", ParagraphText(ws, "a.docx", 1));
+    }
+
+    [Fact]
+    public async Task A_find_with_a_tab_says_so()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(TabParagraph()));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "이름\t날짜", replace = "X" });
+
+        Assert.Contains("바꾼 개수: 0", r);
+        Assert.Contains("탭", r);
+        Assert.Empty(ws.Changes());
+    }
+
+    [Fact]
+    public async Task A_field_between_runs_is_a_boundary()
+    {
+        W.Run Field(W.FieldCharValues t) => new(new W.FieldChar { FieldCharType = t });
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(new W.Paragraph(new W.Run(new W.Text("총 ")), Field(W.FieldCharValues.Begin),
+            new W.Run(new W.FieldCode(" PAGE ")), Field(W.FieldCharValues.Separate), new W.Run(new W.Text("3")), Field(W.FieldCharValues.End), new W.Run(new W.Text(" 쪽")))));
+        var ws = _f.Start();
+
+        Assert.Contains("총 3 쪽", await Call(_docx, "docx_read", ws, new { path = "a.docx" }));
+        Assert.Contains("1곳은 건너뛰었습니다", await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "총 3", replace = "X" }));
+        Assert.Empty(ws.Changes());
+        Assert.Contains("바꾼 개수: 1", await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "총 ", replace = "전체 " }));
+        Assert.Equal("전체 3 쪽", ParagraphText(ws, "a.docx", 0));
+    }
+
+    [Fact]
+    public async Task A_text_box_copy_in_mc_fallback_is_not_read_or_replaced_twice()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(new W.Paragraph(new W.Run(new W.Text("앞 ")),
+            new AlternateContent(new AlternateContentChoice(new W.Run(new W.Text("상자"))) { Requires = "wps" }, new AlternateContentFallback(new W.Run(new W.Text("상자")))))));
+        var ws = _f.Start();
+
+        var r = await Call(_docx, "docx_read", ws, new { path = "a.docx" });
+        Assert.Contains("1 [Normal] 앞 상자", r);
+        Assert.DoesNotContain("상자상자", r);
+
+        Assert.Contains("바꾼 개수: 1", await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "상자", replace = "박스" }));
+        Assert.Equal("앞 박스", ParagraphText(ws, "a.docx", 0));
+    }
+
+    [Fact]
+    public async Task Paragraphs_inside_a_text_box_are_replaced_on_their_own()
+    {
+        DocxSample.Make(Path.Combine(_f.Root, "a.docx"), b => b.Append(new W.Paragraph(new W.Run(new W.Text("앵커")),
+            new W.Run(new W.Picture(new DocumentFormat.OpenXml.Vml.Shape(new DocumentFormat.OpenXml.Vml.TextBox(new W.TextBoxContent(new W.Paragraph(new W.Run(new W.Text("상자 안 글")))))))))));
+        var ws = _f.Start();
+
+        Assert.DoesNotContain("상자 안", await Call(_docx, "docx_read", ws, new { path = "a.docx" }));
+        Assert.Contains("바꾼 개수: 1", await Call(_docx, "docx_replace_text", ws, new { path = "a.docx", find = "상자 안", replace = "박스 속" }));
+        Assert.Contains("박스 속 글", DocxText(ws, "a.docx"));
     }
 
     // ---------- files that do not exist yet (R20) ----------

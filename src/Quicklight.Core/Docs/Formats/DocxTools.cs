@@ -30,11 +30,11 @@ public sealed partial class DocxTools : IFormatTools
     [
         new("docx_outline", "Lists the headings (styles Heading1..Heading9) of a Word document with their level and block number. " + Numbering,
             Schema(new() { ["path"] = Prop("string", PathDesc) }, "path"), ToolRisk.Read),
-        new("docx_read", "Reads a Word document: block number, style and text of each paragraph, tables as [표 n: rows×cols]. About 100 blocks or 4000 characters at a time. " + Numbering,
+        new("docx_read", "Reads a Word document: block number, style and text of each paragraph, a tab shows as \\t and a line break as \\n, tables as [표 n: rows×cols]. About 100 blocks or 4000 characters at a time. " + Numbering,
             Schema(new() { ["path"] = Prop("string", PathDesc), ["from"] = Prop("integer", "First block number (default 1)"), ["count"] = Prop("integer", "How many blocks (default 100)") }, "path"), ToolRisk.Read),
         new("docx_insert_paragraph", "Inserts a paragraph after block number after (0: at the top) of a Word document. A text with line breaks becomes one paragraph per line. style is a style id or name of the document, e.g. Heading1 or 'Heading 1', Normal, ListBullet (default Normal); an unknown style returns the styles the document has. " + Numbering + " Works on the edit-mode copy.",
             Schema(new() { ["path"] = Prop("string", EditPathDesc), ["after"] = Prop("integer", "Block number to insert after; 0 for the top"), ["text"] = Prop("string", "Paragraph text"), ["style"] = Prop("string", "Paragraph style id or name") }, "path", "after", "text"), ToolRisk.Write),
-        new("docx_replace_text", "Replaces text in the body of a Word document (tables included, headers and footers not) and says how many places changed. Finds the text even when it is split over several runs of different formatting; the replacement keeps the formatting of the run the text starts in. Exact, case-sensitive; the replacement cannot contain a line break. Works on the edit-mode copy.",
+        new("docx_replace_text", "Replaces text in the body of a Word document (tables included, headers and footers not) and says how many places changed. Finds the text even when it is split over several runs of different formatting; the replacement keeps the formatting of the run the text starts in. Exact, case-sensitive; a match cannot cross a tab, line break, field or picture (such matches are skipped and reported: search the text on one side), and find cannot contain \\t or \\n; the replacement cannot contain a line break. Works on the edit-mode copy.",
             Schema(new() { ["path"] = Prop("string", EditPathDesc), ["find"] = Prop("string", "Text to find (within one paragraph)"), ["replace"] = Prop("string", "Replacement (empty deletes)"), ["count"] = Prop("integer", "Replace only the first N (default all)") }, "path", "find", "replace"), ToolRisk.Write),
         new("docx_delete_paragraphs", "Deletes the blocks from..to (inclusive; paragraphs and tables) of a Word document. " + Numbering + " Works on the edit-mode copy.",
             Schema(new() { ["path"] = Prop("string", EditPathDesc), ["from"] = Prop("integer", "First block number"), ["to"] = Prop("integer", "Last block number") }, "path", "from", "to"), ToolRisk.Write),
@@ -213,6 +213,9 @@ public sealed partial class DocxTools : IFormatTools
 
     // ---------- showing ----------
 
+    /// <summary>A paragraph's text on one line: a tab shows as \t and a line break as \n.</summary>
+    static string OneLine(string s) => s.Replace("\t", "\\t").Replace("\n", "\\n");
+
     static string Shorten(string s, int max) => s.Length <= max ? s : s[..max] + $"…(+{s.Length - max}자)";
 
     static (int Rows, int Cols) Size(W.Table t)
@@ -240,7 +243,7 @@ public sealed partial class DocxTools : IFormatTools
             else
             {
                 var p = (W.Paragraph)blocks[n - 1];
-                var text = OpenXmlText.TextOf(p);
+                var text = OneLine(OpenXmlText.TextOf(p));
                 line = $"{n} [{StyleOf(p)}] {(text.Length == 0 ? "(빈 문단)" : Shorten(text, LineChars))}";
             }
             if (sb.Length > 0 && sb.Length + line.Length + 1 > maxChars) break;
@@ -261,7 +264,7 @@ public sealed partial class DocxTools : IFormatTools
         var headings = new List<(int N, int Level, string Text)>();
         for (int i = 0; i < blocks.Count; i++)
             if (blocks[i] is W.Paragraph p && HeadingLevel(p, styles) is > 0 and var level)
-                headings.Add((i + 1, level, OpenXmlText.TextOf(p)));
+                headings.Add((i + 1, level, OneLine(OpenXmlText.TextOf(p))));
         if (headings.Count == 0) return $"제목(Heading1~9 스타일)이 없습니다 (전체 {blocks.Count}개).";
         var sb = new StringBuilder($"제목 {headings.Count}개 (전체 {blocks.Count}개)\n");
         foreach (var h in headings.Take(MaxOutline)) sb.Append(h.N).Append("\tH").Append(h.Level).Append('\t').AppendLine(Shorten(h.Text, 200));
@@ -323,16 +326,20 @@ public sealed partial class DocxTools : IFormatTools
         if (count is <= 0) throw new ArgumentException("count 는 1 이상이어야 합니다.");
         return Edit(ws, Opt(args, "path"), d =>
         {
-            int left = count ?? int.MaxValue, done = 0;
-            // a paragraph inside a text box is part of the paragraph that holds the box
-            foreach (var p in d.Body.Descendants<W.Paragraph>().Where(p => !p.Ancestors<W.Paragraph>().Any()).ToList())
+            int left = count ?? int.MaxValue, done = 0, skipped = 0;
+            // Text boxes hold paragraphs of their own (the paragraph that anchors one does not include them); the second copy of a box (mc:Fallback) is not touched.
+            foreach (var p in d.Body.Descendants<W.Paragraph>().Where(p => !p.Ancestors<AlternateContentFallback>().Any()).ToList())
             {
                 if (left <= 0) break;
-                int n = OpenXmlText.Replace(p, find, replace, left);
+                int n = OpenXmlText.Replace(p, find, replace, left, out var skip);
                 done += n;
                 left -= n;
+                skipped += skip;
             }
-            return done == 0 ? (false, "바꾼 개수: 0 (찾지 못해 문서는 그대로입니다)") : (true, $"바꾼 개수: {done}");
+            var note = skipped == 0 ? "" : $" 탭·줄바꿈·필드·그림 같은 것으로 끊긴 곳에 걸친 {skipped}곳은 건너뛰었습니다. 끊긴 곳 앞뒤의 글을 따로 찾아 바꾸세요.";
+            if (done > 0) return (true, $"바꾼 개수: {done}{(note.Length == 0 ? "" : " (" + note.Trim() + ")")}");
+            var hint = find.Contains('\t') || find.Contains('\n') || find.Contains('\r') ? " find 의 탭·줄바꿈은 글자로 찾을 수 없습니다. 그 앞이나 뒤의 글만 쓰세요." : "";
+            return (false, $"바꾼 개수: 0 (찾지 못해 문서는 그대로입니다.{note}{hint})");
         });
     }
 

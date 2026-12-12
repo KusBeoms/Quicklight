@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml;
 using Quicklight.Core.Docs.Formats;
 using A = DocumentFormat.OpenXml.Drawing;
 using W = DocumentFormat.OpenXml.Wordprocessing;
@@ -137,5 +138,120 @@ public class OpenXmlTextTests
         Assert.Equal("X", runs[0].GetFirstChild<W.Text>()!.Text);
         Assert.Equal("임", runs[1].GetFirstChild<W.Text>()!.Text);
         Assert.NotNull(runs[1].RunProperties!.Italic);
+    }
+
+    // ---------- boundaries: tab, break, field, picture ----------
+
+    static W.Run Txt(string t) => new(new W.Text(t));
+
+    static W.Paragraph Mixed(params OpenXmlElement[] parts) => new(parts);
+
+    static W.Paragraph TabBetween() => Mixed(Txt("이름"), new W.Run(new W.TabChar()), Txt("날짜"));
+
+    [Fact]
+    public void A_tab_shows_as_a_tab_and_a_match_across_it_is_skipped_and_counted()
+    {
+        var p = TabBetween();
+        Assert.Equal("이름\t날짜", OpenXmlText.TextOf(p));
+
+        Assert.Equal(0, OpenXmlText.Replace(p, "이름날짜", "X", int.MaxValue, out var skipped));
+
+        Assert.Equal(1, skipped);
+        Assert.Equal("이름\t날짜", OpenXmlText.TextOf(p));
+    }
+
+    [Fact]
+    public void A_match_on_one_side_of_a_tab_is_replaced_and_the_tab_stays_in_place()
+    {
+        var p = TabBetween();
+
+        Assert.Equal(1, OpenXmlText.Replace(p, "이름", "성명", int.MaxValue, out var skipped));
+        Assert.Equal(0, skipped);
+        Assert.Equal(1, OpenXmlText.Replace(p, "날짜", "일자"));
+
+        Assert.Equal("성명\t일자", OpenXmlText.TextOf(p));
+        Assert.IsType<W.TabChar>(p.Elements<W.Run>().ElementAt(1).FirstChild);
+    }
+
+    [Fact]
+    public void A_find_with_a_tab_or_break_matches_nothing()
+    {
+        var p = TabBetween();
+        Assert.Equal(0, OpenXmlText.Replace(p, "이름\t날짜", "X", int.MaxValue, out var skipped));
+        Assert.Equal(0, skipped);
+        Assert.Equal(0, OpenXmlText.Replace(p, "이름\n", "X"));
+    }
+
+    [Fact]
+    public void A_line_break_is_a_boundary_and_shows_as_a_newline()
+    {
+        var p = Mixed(Txt("윗줄"), new W.Run(new W.Break()), Txt("아랫줄"));
+        Assert.Equal("윗줄\n아랫줄", OpenXmlText.TextOf(p));
+        Assert.Equal(0, OpenXmlText.Replace(p, "윗줄아랫줄", "X", int.MaxValue, out var skipped));
+        Assert.Equal(1, skipped);
+        Assert.Equal(1, OpenXmlText.Replace(p, "아랫줄", "끝"));
+        Assert.Equal("윗줄\n끝", OpenXmlText.TextOf(p));
+    }
+
+    [Fact]
+    public void A_field_is_a_boundary_on_both_sides_of_its_result()
+    {
+        W.Run Field(W.FieldCharValues t) => new(new W.FieldChar { FieldCharType = t });
+        var p = Mixed(Txt("총 "), Field(W.FieldCharValues.Begin), new W.Run(new W.FieldCode(" PAGE ")), Field(W.FieldCharValues.Separate), Txt("3"), Field(W.FieldCharValues.End), Txt(" 쪽"));
+        Assert.Equal("총 3 쪽", OpenXmlText.TextOf(p));
+
+        Assert.Equal(0, OpenXmlText.Replace(p, "총 3", "X", int.MaxValue, out var skipped));
+        Assert.Equal(1, skipped);
+        Assert.Equal(0, OpenXmlText.Replace(p, "3 쪽", "X"));
+        Assert.Equal(1, OpenXmlText.Replace(p, "총 ", "전체 "));
+        Assert.Equal("전체 3 쪽", OpenXmlText.TextOf(p));
+    }
+
+    [Fact]
+    public void Footnote_references_and_pictures_are_boundaries()
+    {
+        var p = Mixed(Txt("본문"), new W.Run(new W.FootnoteReference { Id = 1 }), Txt("이어짐"), new W.Run(new W.Picture()), Txt("끝"));
+        Assert.Equal("본문이어짐끝", OpenXmlText.TextOf(p));
+        Assert.Equal(0, OpenXmlText.Replace(p, "본문이어짐", "X", int.MaxValue, out var a));
+        Assert.Equal(0, OpenXmlText.Replace(p, "이어짐끝", "X", int.MaxValue, out var b));
+        Assert.Equal((1, 1), (a, b));
+    }
+
+    [Fact]
+    public void A_hyperlink_is_not_a_boundary()
+    {
+        var p = Mixed(new W.Hyperlink(Txt("링")) { Anchor = "a" }, Txt("크"));
+        Assert.Equal(1, OpenXmlText.Replace(p, "링크", "연결", int.MaxValue, out var skipped));
+        Assert.Equal(0, skipped);
+        Assert.Equal("연결", OpenXmlText.TextOf(p));
+    }
+
+    [Fact]
+    public void The_fallback_copy_of_a_text_box_is_not_counted_twice()
+    {
+        var p = Mixed(Txt("앞 "), new AlternateContent(
+            new AlternateContentChoice(Txt("상자")) { Requires = "wps" },
+            new AlternateContentFallback(Txt("상자"))));
+
+        Assert.Equal("앞 상자", OpenXmlText.TextOf(p));
+        Assert.Equal(1, OpenXmlText.Replace(p, "상자", "박스"));
+        Assert.Equal("앞 박스", OpenXmlText.TextOf(p));
+        Assert.Equal("상자", p.Descendants<AlternateContentFallback>().Single().InnerText); // the copy itself stays as it was
+    }
+
+    [Fact]
+    public void The_same_boundaries_hold_for_drawingml_paragraphs()
+    {
+        var p = new A.Paragraph(new A.Run(new A.Text("이름")), new A.Break(), new A.Run(new A.Text("날짜")));
+        Assert.Equal("이름\n날짜", OpenXmlText.TextOf(p));
+
+        Assert.Equal(0, OpenXmlText.Replace(p, "이름날짜", "X", int.MaxValue, out var skipped));
+        Assert.Equal(1, skipped);
+        Assert.Equal(1, OpenXmlText.Replace(p, "이름", "성명"));
+        Assert.Equal("성명\n날짜", OpenXmlText.TextOf(p));
+
+        var field = new A.Paragraph(new A.Run(new A.Text("쪽 ")), new A.Field(new A.Text("7")) { Type = "slidenum" });
+        Assert.Equal("쪽 7", OpenXmlText.TextOf(field));
+        Assert.Equal(0, OpenXmlText.Replace(field, "쪽 7", "X", int.MaxValue, out skipped));
     }
 }
