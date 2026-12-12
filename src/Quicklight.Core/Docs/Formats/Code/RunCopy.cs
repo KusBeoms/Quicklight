@@ -28,21 +28,29 @@ public static class RunCopy
     /// Builds or brings up to date the run copy and returns its folder. <paramref name="maxBytes"/> and <paramref name="maxFiles"/>
     /// count what is copied (not what is junctioned); over either, InvalidOperationException(<see cref="TooBig"/>) before anything is written.
     /// </summary>
-    public static string Materialize(EditWorkspace ws, long maxBytes = 300_000_000, int maxFiles = 20_000)
+    public static string Materialize(EditWorkspace ws, long maxBytes = 300_000_000, int maxFiles = 20_000) => Materialize(ws, out _, maxBytes, maxFiles);
+
+    /// <inheritdoc cref="Materialize(EditWorkspace, long, int)"/>
+    /// <param name="notApplied">
+    /// Changes the copy does not show because they lie in a junctioned folder (dist\cli.js edited, deleted or moved): putting
+    /// them in would write the original through the link. There the copy shows the original instead; tell the model.
+    /// </param>
+    public static string Materialize(EditWorkspace ws, out IReadOnlyList<string> notApplied, long maxBytes = 300_000_000, int maxFiles = 20_000)
     {
         lock (Gate)
         {
             var run = Dir(ws);
             if (SafePaths.Under(run, ws.Root)) throw new InvalidOperationException("실행 사본이 작업 폴더 안에 생길 수 없습니다.");
-            var (files, links) = Plan(ws, maxBytes, maxFiles);
+            var (files, links, skipped) = Plan(ws, maxBytes, maxFiles);
             Sync(run, files, links);
+            notApplied = skipped;
             return run;
         }
     }
 
     // ---------- what the copy should hold ----------
 
-    static (Dictionary<string, FileInfo> Files, Dictionary<string, string> Links) Plan(EditWorkspace ws, long maxBytes, int maxFiles)
+    static (Dictionary<string, FileInfo> Files, Dictionary<string, string> Links, List<string> Skipped) Plan(EditWorkspace ws, long maxBytes, int maxFiles)
     {
         var changes = ws.Changes();
         var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -75,12 +83,16 @@ public static class RunCopy
                 if (files.Count > maxFiles + gone.Count || bytes > maxBytes + goneBytes) throw new InvalidOperationException(TooBig);
             }
         }
-        foreach (var c in changes.Where(c => c.Kind != ChangeKind.Deleted)) files[c.Path] = new FileInfo(ws.PathToRead(c.Path));
+        // Tombstones first: a file made again where one was moved away (or deleted) is a change at that path and must stay.
         foreach (var g in gone) files.Remove(g);
-        // An edited file inside a linked folder cannot go in without writing into the original through the link: left out.
-        foreach (var r in files.Keys.Where(r => links.Keys.Any(l => r.StartsWith(l + "\\", StringComparison.OrdinalIgnoreCase))).ToList()) files.Remove(r);
+        foreach (var c in changes.Where(c => c.Kind != ChangeKind.Deleted)) files[c.Path] = new FileInfo(ws.PathToRead(c.Path));
+        // A change inside a linked folder cannot go in without writing into the original through the link: left out, and reported.
+        bool InLink(string r) => links.Keys.Any(l => r.StartsWith(l + "\\", StringComparison.OrdinalIgnoreCase));
+        foreach (var r in files.Keys.Where(InLink).ToList()) files.Remove(r);
+        var skipped = changes.SelectMany(c => c.From is null ? [c.Path] : new[] { c.Path, c.From }).Where(InLink)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count > maxFiles || files.Values.Sum(f => f.Length) > maxBytes) throw new InvalidOperationException(TooBig);
-        return (files, links);
+        return (files, links, skipped);
     }
 
     // ---------- making the copy so ----------
@@ -98,7 +110,9 @@ public static class RunCopy
             var link = Path.Combine(run, rel);
             if (Directory.Exists(link)) continue; // kept by Prune: a link to this very target
             Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-            Junction.Create(link, target);
+            try { Junction.Create(link, target); }
+            catch (System.ComponentModel.Win32Exception ex) // a volume without junctions, a path too long …: a file error for the model
+            { throw new IOException($"실행 사본에 연결 폴더를 만들지 못했습니다 ({rel}): {ex.Message}", ex); }
         }
         foreach (var (rel, src) in files)
         {

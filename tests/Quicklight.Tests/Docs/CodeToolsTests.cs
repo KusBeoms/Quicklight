@@ -252,4 +252,45 @@ public class CodeToolsTests : IDisposable
         Assert.Contains("파일이 없습니다", await docs.CallAsync("open_document", new JsonObject { ["path"] = "new.ts" }, default)); // code files are made with ws_create
         _ = ws;
     }
+
+    [Fact]
+    public async Task A_file_edited_inside_a_linked_folder_is_not_run_stale()
+    {
+        _f.Write(@"dist\cli.ts", "old");
+        var ws = _f.Start();
+        File.WriteAllText(ws.PathToWrite(@"dist\cli.ts"), "new");
+        var card = new Card(true);
+        var npx = EchoCmd();
+        var ts = new TypeScriptTools(card, () => PermissionLevel.Read, Only(new() { ["npx"] = npx, ["tsc"] = npx, ["tsx"] = npx }));
+
+        var run = await Call(ts, "ts_run", ws, new { path = @"dist\cli.ts" });
+        var check = await Call(ts, "ts_check", ws, new { path = @"dist\cli.ts" });
+
+        foreach (var r in new[] { run, check })
+        {
+            Assert.Contains("반영되지 않습니다", r);
+            Assert.Contains(@"dist\cli.ts", r);
+            Assert.DoesNotContain("ARGS", r);
+        }
+        Assert.Empty(card.Asked);
+    }
+
+    [Fact]
+    public async Task Edits_left_out_of_the_run_copy_are_listed_after_the_result()
+    {
+        _f.Write(@"dist\cli.ts", "old");
+        _f.Write(@"src\a.ts", "1");
+        var ws = _f.Start();
+        File.WriteAllText(ws.PathToWrite(@"dist\cli.ts"), "new");
+        var card = new Card(true);
+        var npx = EchoCmd();
+        var ts = new TypeScriptTools(card, () => PermissionLevel.Read, Only(new() { ["npx"] = npx, ["tsc"] = npx, ["tsx"] = npx }));
+
+        var r = await Call(ts, "ts_run", ws, new { path = @"src\a.ts" });
+
+        Assert.Contains("ARGS", r); // it ran
+        Assert.Contains("반영되지 않았습니다", r);
+        Assert.Contains(@"dist\cli.ts", r);
+        Assert.DoesNotContain("반영되지 않았습니다", await Call(ts, "ts_run", _f.Start("c2"), new { path = @"src\a.ts" }));
+    }
 }

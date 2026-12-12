@@ -120,7 +120,9 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         var path = Str(args, "path");
         if (!CheckStartsProgram) return await CheckAsync(Locate(ws, path).Physical, ws, ct);
         var rel = InRunCopy(ws, path);
-        return await CheckAsync(Path.Combine(RunCopy.Materialize(ws!), rel), ws, ct);
+        var run = RunCopy.Materialize(ws!, out var notApplied);
+        if (Stale(rel, notApplied) is { } refused) return refused;
+        return await CheckAsync(Path.Combine(run, rel), ws, ct) + NotAppliedNote(notApplied);
     }
 
     async Task<string> Run(JsonObject args, EditWorkspace? ws, CancellationToken ct)
@@ -128,9 +130,24 @@ public abstract class CodeTools(IConsent? consent, Func<PermissionLevel>? level,
         var rel = InRunCopy(ws, Str(args, "path"));
         var extra = Opt(args, "args");
         _ = SplitArgs(extra); // a bad argument is refused before the copy is built
-        RunCopy.Materialize(ws!);
-        return await RunAsync(rel, extra, ws!, ct);
+        RunCopy.Materialize(ws!, out var notApplied);
+        if (Stale(rel, notApplied) is { } refused) return refused;
+        return await RunAsync(rel, extra, ws!, ct) + NotAppliedNote(notApplied);
     }
+
+    const int MaxListed = 10;
+
+    static string List(IReadOnlyList<string> paths) =>
+        string.Join(", ", paths.Take(MaxListed).Select(p => AgentDesktopTools.Clean(p, 200))) + (paths.Count > MaxListed ? $" 외 {paths.Count - MaxListed}개" : "");
+
+    /// <summary>A refusal when the file itself was changed inside a junctioned folder: the copy would run the old original.</summary>
+    static string? Stale(string rel, IReadOnlyList<string> notApplied) => !notApplied.Contains(rel, StringComparer.OrdinalIgnoreCase) ? null
+        : $"이 파일은 실행 사본에서 원본으로 연결된 폴더({string.Join(", ", RunCopy.Linked.Order())} 같은 큰 폴더) 안에 있어, 수정 모드에서 고친 내용이 실행 사본에 반영되지 않습니다. "
+          + "고치기 전 원본이 실행되므로 검사·실행하지 않았습니다. 그 폴더 밖의 파일로 옮겨 검사·실행하거나, 사용자에게 반영(ws_finish)을 부탁하세요.\n반영되지 않은 수정: " + List(notApplied);
+
+    /// <summary>A line after the result naming the edits the run copy does not show (inside junctioned folders), or "".</summary>
+    static string NotAppliedNote(IReadOnlyList<string> notApplied) => notApplied.Count == 0 ? ""
+        : "\n\n주의: 원본으로 연결된 큰 폴더 안의 수정은 실행 사본에 반영되지 않았습니다(실행 사본에는 고치기 전 원본이 있음): " + List(notApplied);
 
     /// <summary>The relative path of a file that exists in edit mode (a deleted one does not); without edit mode InvalidOperationException.</summary>
     static string InRunCopy(EditWorkspace? ws, string path)

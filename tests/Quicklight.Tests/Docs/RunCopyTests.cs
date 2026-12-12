@@ -257,4 +257,75 @@ public class RunCopyTests : IDisposable
         }
         finally { File.SetAttributes(path, FileAttributes.Normal); }
     }
+
+    [Fact]
+    public void A_file_made_again_where_one_was_moved_away_is_in_the_copy()
+    {
+        _f.Write("A.js", "old a");
+        var ws = _f.Start();
+        ws.Move("A.js", "B.js");
+        ws.Create("A.js", "new a"u8.ToArray());
+        _f.Write("C.js", "old c");
+        ws.Move("C.js", "D.js");
+        File.WriteAllText(ws.PathToWrite("C.js"), "new c");
+
+        var run = RunCopy.Materialize(ws, out var notApplied);
+
+        Assert.Equal("new a", File.ReadAllText(Path.Combine(run, "A.js")));
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(run, "B.js")));
+        Assert.Equal("new c", File.ReadAllText(Path.Combine(run, "C.js")));
+        Assert.Equal("old c", File.ReadAllText(Path.Combine(run, "D.js")));
+        Assert.Empty(notApplied);
+    }
+
+    [Fact]
+    public void Moved_then_deleted_leaves_neither()
+    {
+        _f.Write("A.js", "a");
+        var ws = _f.Start();
+        ws.Move("A.js", "B.js");
+        ws.Delete("B.js");
+
+        var run = RunCopy.Materialize(ws);
+
+        Assert.False(File.Exists(Path.Combine(run, "A.js")));
+        Assert.False(File.Exists(Path.Combine(run, "B.js")));
+    }
+
+    [Fact]
+    public void A_moved_from_path_that_is_also_a_tombstone_stays_out()
+    {
+        _f.Write("A.js", "a");
+        _f.Write("X.js", "x");
+        var ws = _f.Start();
+        ws.Move("A.js", "B.js"); // A is tombstoned and the move's source
+        ws.Delete("X.js");
+        Assert.Contains(ws.Changes(), c => c.From == "A.js");
+
+        var run = RunCopy.Materialize(ws);
+
+        Assert.False(File.Exists(Path.Combine(run, "A.js")));
+        Assert.False(File.Exists(Path.Combine(run, "X.js")));
+        Assert.Equal("a", File.ReadAllText(Path.Combine(run, "B.js")));
+    }
+
+    [Fact]
+    public void Changes_inside_linked_folders_are_reported_as_not_applied()
+    {
+        _f.Write(@"dist\cli.js", "old");
+        _f.Write(@"dist\gone.js", "x");
+        _f.Write(@"dist\from.js", "x");
+        _f.Write("main.js", "m");
+        var ws = _f.Start();
+        File.WriteAllText(ws.PathToWrite(@"dist\cli.js"), "new");
+        ws.Delete(@"dist\gone.js");
+        ws.Move(@"dist\from.js", "out.js");
+        File.WriteAllText(ws.PathToWrite("main.js"), "m2");
+
+        var run = RunCopy.Materialize(ws, out var notApplied);
+
+        Assert.Equal([@"dist\cli.js", @"dist\from.js", @"dist\gone.js"], notApplied);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(run, @"dist\cli.js"))); // through the link: the original, untouched
+        Assert.Equal("old", File.ReadAllText(Path.Combine(_f.Root, @"dist\cli.js")));
+    }
 }
