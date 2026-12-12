@@ -43,6 +43,8 @@ public static class Toolchain
             "cargo" or "rustc" or "rustup" => [Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".cargo", "bin")],
             "dotnet" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "dotnet")],
             "java" or "javac" => Environment.GetEnvironmentVariable("JAVA_HOME") is { Length: > 0 } jdk ? [Path.Combine(jdk, "bin")] : [],
+            "soffice" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "LibreOffice", "program")],
+            "pandoc" => [Path.Combine(Env(Environment.SpecialFolder.LocalApplicationData), "Pandoc"), Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "Pandoc")],
             "clang" or "clang++" => [Path.Combine(Env(Environment.SpecialFolder.ProgramFiles), "LLVM", "bin")],
             _ => [],
         };

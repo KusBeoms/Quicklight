@@ -43,6 +43,7 @@ public static partial class ActivityText
         ("organize", "파일 정리하는 중|자리 나눠 옮기는 중"),
         ("undo_last_organize", "정리 되돌리는 중|원래대로 옮기는 중"),
         ("run_command", "명령 실행 중|터미널 작업 중"),
+        ("convert_file", "파일 변환 중|형식 바꾸는 중"),
         ("open_document", "문서 여는 중|문서 펼치는 중"),
         ("start_edit_mode", "수정 모드 준비 중|작업 공간 만드는 중"),
         ("ws_list", "작업 폴더 보는 중|파일 목록 확인 중"),

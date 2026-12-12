@@ -208,6 +208,8 @@ bench/                 종합 평가 (아래 "평가"): Quicklight.Bench, cases,
 - **Excel 도구** (`Formats/XlsxTools.cs`, ClosedXML, MIT): `xlsx_sheets`·`xlsx_read`·`xlsx_write`·`xlsx_add_sheet`·`xlsx_delete_sheet`·`xlsx_format`·`xlsx_new`. 메모리에서 고친 뒤에만 사본에 씁니다. 20MB(펼친 크기 200MB)까지, 읽기 200칸·쓰기 1만 칸까지. 쓴 뒤 수식을 다시 계산해 오류 칸을 알립니다.
 - **PDF 도구** (`Formats/PdfTools.cs`, PDFsharp 6.2.x, MIT. 6.3 부터는 라이선스 키를 요구해 고정): `pdf_info`·`pdf_merge`·`pdf_split`·`pdf_rotate`·`pdf_delete_pages`. 글 읽기는 `read_file` 이 맡고, 암호가 걸린 파일은 거절합니다.
 
+- **파일 변환** (`Docs/ConvertTools.cs`, `convert_file`, Write): 설치된 FFmpeg·ImageMagick·Pandoc·LibreOffice를 찾아 실행합니다(그림 일부는 Windows 코덱). 프로그램에는 샌드박스의 새 폴더에 복사한 `in.<확장자>` 만 보여 줍니다. ImageMagick은 코더를 지정하고, FFmpeg는 `-protocol_whitelist file`, Pandoc은 `--sandbox`, LibreOffice는 전용 프로필로 실행합니다. 2GB, 10분까지.
+
 ### 코드 도구
 
 `Docs/Formats/Code/` 의 `CodeTools`(추상, `IFormatTools`)가 코드 형식의 틀입니다. 새 언어는 이것을 물려받아 `Prefix`, `Formats` 와 필요한 것만 덮어쓰고 `AiHost` 목록에 넣습니다. 코드 파일에는 `_new` 도구가 없어 새 파일은 `ws_create` 로 만들고, `open_document` 가 없는 코드 파일 이름을 받으면 그대로 `파일이 없습니다` 입니다.

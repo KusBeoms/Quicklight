@@ -64,6 +64,7 @@ public sealed class AiHost : IConsent, IDisposable
         var tools = new List<IAgentTools>
         {
             new Quicklight.Core.Docs.WorkspaceTools(Edits, gate),
+            new Quicklight.Core.Docs.ConvertTools(Edits),
             // 형식마다 도구 묶음을 더하는 곳: 파일이 대화에 나오면 그 형식의 도구가 보임. 코드의 검사·실행은 게이트에 스스로 물음.
             new Quicklight.Core.Docs.DocumentTools(Edits, [new Quicklight.Core.Docs.Formats.TxtTools(), new Quicklight.Core.Docs.Formats.MarkdownTools(), new Quicklight.Core.Docs.Formats.DocxTools(), new Quicklight.Core.Docs.Formats.XlsxTools(), new Quicklight.Core.Docs.Formats.PdfTools(),
                 new Quicklight.Core.Docs.Formats.HtmlTools(), new Quicklight.Core.Docs.Formats.CssTools(),

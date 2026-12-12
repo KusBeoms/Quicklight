@@ -24,7 +24,7 @@ public sealed class ActivityTextTests
             "search", "search_files", "convert_currency", "calculate", "convert_unit", "date_calc", "list_windows", "recent_files", "open", "reveal",
             "web_search", "read_page", "get_context", "look_at_screen", "arrange_window", "set_timer", "set_reminder", "list_timers", "cancel_timer",
             "system_control", "system_info", "process_status", "read_clipboard", "copy_text", "read_file", "list_folder", "organize", "undo_last_organize",
-            "run_command", "open_document", "start_edit_mode", "ws_list", "ws_read", "ws_create", "ws_write_text", "ws_move", "ws_delete", "ws_diff", "ws_undo", "ws_finish",
+            "run_command", "convert_file", "open_document", "start_edit_mode", "ws_list", "ws_read", "ws_create", "ws_write_text", "ws_move", "ws_delete", "ws_diff", "ws_undo", "ws_finish",
             "ui_snapshot", "ui_find", "ui_click", "ui_set_value", "ui_press", "ui_launch", "ui_list_windows", "ui_screenshot",
         ];
         var missing = listed.Concat(formats.SelectMany(f => f.Tools).Select(t => t.Name)).Where(n => !ActivityText.HasSpecific(n)).ToList();
