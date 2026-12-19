@@ -40,6 +40,13 @@ internal static class ProcessStatus
         return sb.ToString().TrimEnd();
     }
 
+    /// <summary>Physical memory free right now; "plenty" if Windows won't say, so a failed reading blocks nothing.</summary>
+    public static long FreeMemoryBytes()
+    {
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? (long)status.AvailPhys : long.MaxValue;
+    }
+
     static string GB(ulong bytes) => (bytes / (double)(1UL << 30)).ToString("0.0");
 
     static Dictionary<int, (string Name, TimeSpan Time)> CpuTimes()

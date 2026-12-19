@@ -1,0 +1,10 @@
+<!-- README 의 GIF 와 사진을 만드는 시연용 프로그램. 솔루션에는 넣지 않는다. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Quicklight\Quicklight.csproj" />
+  </ItemGroup>
+</Project>

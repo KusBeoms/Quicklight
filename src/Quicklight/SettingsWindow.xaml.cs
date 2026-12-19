@@ -172,10 +172,9 @@ public partial class SettingsWindow : Window
 
     void RefreshAi()
     {
-        bool ram = AiModel.HasEnoughRam, installed = AiModel.IsInstalled, busy = _aiCts is not null;
-        AiStatus.Text = !ram ? $"RAM {AiModel.RamBytes / (1L << 30)}GB: 64GB 이상 필요"
-            : installed ? (AiModel.HasVision ? "설치됨" : "설치됨 · 이미지 파일 없음") : "미설치";
-        AiDownload.Visibility = ram && (!installed || !AiModel.HasVision) ? Visibility.Visible : Visibility.Collapsed;
+        bool installed = AiModel.IsInstalled, busy = _aiCts is not null;
+        AiStatus.Text = installed ? (AiModel.HasVision ? "설치됨" : "설치됨 · 이미지 파일 없음") : "미설치";
+        AiDownload.Visibility = !installed || !AiModel.HasVision ? Visibility.Visible : Visibility.Collapsed;
         AiDownload.Content = busy ? "취소" : "다운로드";
         AiDelete.Visibility = installed && !busy ? Visibility.Visible : Visibility.Collapsed;
     }

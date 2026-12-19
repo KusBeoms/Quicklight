@@ -7,7 +7,7 @@ namespace Quicklight.Core.Ai;
 
 /// <summary>
 /// The local AI: a GGUF model from Hugging Face run by llama.cpp's llama-server, both downloaded from settings into
-/// %LOCALAPPDATA%\Quicklight\ai. Needs 64 GB of RAM; below that only the MCP server is offered.
+/// %LOCALAPPDATA%\Quicklight\ai. No minimum RAM; a load that would run the PC out of memory is refused (<see cref="LoadRefusal()"/>).
 /// </summary>
 public static class AiModel
 {
@@ -16,7 +16,6 @@ public static class AiModel
     public const string ModelFile = "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf";
     /// <summary>The vision projector (~0.92 GB) that lets the model see images; without it images are only mentioned by path.</summary>
     public const string VisionFile = "mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf";
-    public const long MinRamBytes = 64L << 30;
     // Pinned, so a resumed download can never join two versions of a file and a new llama.cpp cannot change flags under
     // an install that worked (this pair was tried together). Move them on purpose.
     const string ModelRevision = "0a41c68809d375475f954be12ba7c40efa56c2a9";
@@ -30,12 +29,10 @@ public static class AiModel
     public static bool HasVision => File.Exists(VisionPath);
 
     public static bool IsInstalled => File.Exists(ModelPath) && File.Exists(ServerPath);
-    /// <summary>The AI is offered: enough RAM and everything downloaded.</summary>
-    public static bool IsAvailable => HasEnoughRam && IsInstalled;
 
     static readonly Lazy<long> Ram = new(InstalledRamBytes);
+    /// <summary>Installed RAM, for the PC summary and the benchmark report.</summary>
     public static long RamBytes => Ram.Value;
-    public static bool HasEnoughRam => RamBytes >= MinRamBytes;
 
     [DllImport("kernel32.dll")]
     static extern bool GetPhysicallyInstalledSystemMemory(out long kilobytes);
@@ -47,6 +44,21 @@ public static class AiModel
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
         // ponytail: the fallback is the memory the OS lets us use, which is below the installed amount; it can only under-report.
         return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+    }
+
+    // ponytail: the files plus a fixed allowance for the 32K context and the runtime. Weights that go to a GPU are counted
+    // against RAM too, so this can refuse a load that would have fit; measure per device if that bites.
+    internal const long LoadOverheadBytes = 3L << 30;
+
+    /// <summary>Why loading the model now would be dangerous (too little free memory), or null.</summary>
+    public static string? LoadRefusal() => LoadRefusal(ProcessStatus.FreeMemoryBytes(),
+        new FileInfo(ModelPath).Length + (HasVision ? new FileInfo(VisionPath).Length : 0));
+
+    internal static string? LoadRefusal(long freeBytes, long fileBytes)
+    {
+        long need = fileBytes + LoadOverheadBytes;
+        return freeBytes >= need ? null
+            : $"메모리가 부족해 모델을 불러오지 않았습니다. 약 {need / (double)(1L << 30):0.0}GB가 필요한데 남은 메모리는 {freeBytes / (double)(1L << 30):0.0}GB입니다. 다른 프로그램을 닫고 다시 시도해 주세요.";
     }
 
     static bool VulkanAvailable => File.Exists(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"));
@@ -76,7 +88,6 @@ public static class AiModel
     /// </summary>
     public static async Task InstallAsync(IProgress<(string Label, double? Fraction)> progress, CancellationToken ct, bool includeVision = true)
     {
-        if (!HasEnoughRam) throw new InvalidOperationException("RAM 64GB 이상에서만 사용할 수 있습니다.");
         System.IO.Directory.CreateDirectory(Directory);
         if (!File.Exists(ServerPath)) await InstallRuntimeAsync(progress, ct);
         if (!File.Exists(ModelPath))

@@ -324,13 +324,8 @@
                 </Border>
 
                 <!-- Qutra (Quicklight Transformer, shown on hover), the AI, with its model and computer control straight under the switch. -->
-                <StackPanel Orientation="Horizontal" Margin="6,22,0,8">
-                    <TextBlock Text="Qutra" FontSize="12" FontFamily="{StaticResource UiFontBold}" Foreground="{DynamicResource HeaderBrush}" ToolTip="Quicklight Transformer"
-                               ToolTipService.InitialShowDelay="150" ToolTipService.ShowDuration="30000" />
-                    <Border CornerRadius="8" Background="{DynamicResource AccentBrush}" Padding="6,1,6,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Beta" FontSize="10.5" FontFamily="{StaticResource UiFontBold}" Foreground="White" />
-                    </Border>
-                </StackPanel>
+                <TextBlock Text="Qutra" FontSize="12" FontFamily="{StaticResource UiFontBold}" Foreground="{DynamicResource HeaderBrush}" ToolTip="Quicklight Transformer"
+                           ToolTipService.InitialShowDelay="150" ToolTipService.ShowDuration="30000" HorizontalAlignment="Left" Margin="6,22,0,8" />
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <CheckBox x:Name="AiEnabled" Content="Qutra 사용" ToolTip="끄면 검색창은 일반 검색만" />
@@ -362,7 +357,7 @@
 
                         <!-- The model -->
                         <StackPanel Margin="0,8,0,4" Visibility="{Binding IsChecked, ElementName=ProviderLocal, Converter={StaticResource Visible}}">
-                            <TextBlock Text="모델" Style="{StaticResource Tip}" ToolTip="이 PC에서만 실행. 약 6GB, RAM 64GB 이상 (MCP 서버는 RAM 무관)" />
+                            <TextBlock Text="모델" Style="{StaticResource Tip}" ToolTip="이 PC에서만 실행. 약 6GB. 남은 메모리가 부족하면 불러오지 않음" />
                             <TextBlock x:Name="AiStatus" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}" />
                             <ProgressBar x:Name="AiProgress" Height="6" Minimum="0" Maximum="1" Margin="0,8,0,0" Visibility="Collapsed" />
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">

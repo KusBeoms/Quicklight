@@ -70,7 +70,7 @@ using (ISearch search = exe is null ? new InProcessSearch() : new McpSearch(exe)
     {
         var qc = all.Where(IsQutra).ToList();
         if (quick) qc = qc.GroupBy(c => c.Cat).SelectMany(g => g.Take(3)).ToList();
-        if (!AiModel.IsAvailable) log("Qutra: 모델이 없어 건너뜀 (설정에서 내려받기, RAM 64GB 이상)");
+        if (!AiModel.IsInstalled) log("Qutra: 모델이 없어 건너뜀 (설정에서 내려받기)");
         else
         {
             log($"\nQutra {qc.Count}개 × {reps}번");

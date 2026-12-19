@@ -46,11 +46,12 @@ public sealed class AiHost : IConsent, IDisposable
     /// <summary>The running host (the settings window stops the model through it before deleting its files).</summary>
     public static AiHost? Current { get; private set; }
 
-    public AiHost(QuicklightSettings settings, Func<IntPtr> messageWindow)
+    /// <param name="storePath">Where conversations are kept; the README capture (tools\Showcase) passes its own.</param>
+    public AiHost(QuicklightSettings settings, Func<IntPtr> messageWindow, string? storePath = null)
     {
         Current = this;
         _settings = settings;
-        Store = new ConversationStore(ConversationStore.DefaultPath);
+        Store = new ConversationStore(storePath ?? ConversationStore.DefaultPath);
         Store.Changed += () => _ui.BeginInvoke(() => Changed?.Invoke());
         Edits.Changed += _ => _ui.BeginInvoke(() => Changed?.Invoke()); // may come from the tool thread
 
@@ -208,7 +209,7 @@ public sealed class AiHost : IConsent, IDisposable
 
     void NotAvailable() =>
         MessageBox.Show(_settings.UsesOpenRouter ? "Qutra를 쓰려면 설정에서 OpenRouter API 키와 모델을 입력해야 합니다."
-                : "Qutra를 쓰려면 설정에서 모델을 내려받거나 (RAM 64GB 이상) OpenRouter를 연결해야 합니다.", "Quicklight", MessageBoxButton.OK, MessageBoxImage.Information);
+                : "Qutra를 쓰려면 설정에서 모델을 내려받거나 OpenRouter를 연결해야 합니다.", "Quicklight", MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ---------- windows ----------
 

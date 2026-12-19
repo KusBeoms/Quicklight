@@ -67,7 +67,7 @@ public sealed class QuicklightSettings
     /// <summary>Qutra is on and has something to answer with: the OpenRouter key and model, or the downloaded local model.</summary>
     [JsonIgnore] public bool AiReady => AiEnabled && (UsesOpenRouter
         ? !string.IsNullOrEmpty(OpenRouterKey) && !string.IsNullOrWhiteSpace(OpenRouterModel)
-        : Ai.AiModel.IsAvailable);
+        : Ai.AiModel.IsInstalled);
 
     /// <summary>The AI may operate other apps (clicks, typing) through agent-desktop once that is downloaded. Whether an action asks first is <see cref="QutraPermission"/>.</summary>
     public bool ComputerControl { get; set; }

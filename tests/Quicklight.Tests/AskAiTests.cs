@@ -57,9 +57,10 @@ public class AskAiTests
     }
 
     [Fact]
-    public void Needs_64_gb_of_ram()
+    public void Refuses_to_load_the_model_only_when_memory_is_short()
     {
-        Assert.Equal(64L * 1024 * 1024 * 1024, AiModel.MinRamBytes);
-        Assert.Equal(AiModel.RamBytes >= AiModel.MinRamBytes, AiModel.HasEnoughRam);
+        long files = 6L << 30, need = files + AiModel.LoadOverheadBytes;
+        Assert.Null(AiModel.LoadRefusal(need, files));
+        Assert.Contains("메모리가 부족", AiModel.LoadRefusal(need - 1, files));
     }
 }

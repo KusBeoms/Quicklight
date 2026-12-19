@@ -6,7 +6,7 @@ namespace Quicklight.Core.Ai;
 /// <summary>A question typed into the launcher becomes a top result that asks the local AI (once it is downloaded).</summary>
 public sealed class AskAiProvider(Func<bool>? available = null) : IResultProvider
 {
-    readonly Func<bool> _available = available ?? (() => AiModel.IsAvailable);
+    readonly Func<bool> _available = available ?? (() => AiModel.IsInstalled);
 
     public string Name => "ai";
 

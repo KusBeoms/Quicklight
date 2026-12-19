@@ -63,7 +63,7 @@ public sealed partial class AiSession : IDisposable
     int _seed = Environment.TickCount; // counts up, so the same phrase does not come twice in a row
 
     /// <summary>Loads the model ahead of the first question so it answers sooner.</summary>
-    public Task WarmUpAsync() => _fake || (_remote() is null && AiModel.IsAvailable) ? RunAsync(() => Task.FromResult(0), default) : Task.CompletedTask;
+    public Task WarmUpAsync() => _fake || (_remote() is null && AiModel.IsInstalled) ? RunAsync(() => Task.FromResult(0), default) : Task.CompletedTask;
 
     /// <summary>Adds the question to <paramref name="conv"/>, lets the model answer (using tools), adds and returns the answer.</summary>
     public Task<ChatMessage> AskAsync(Conversation conv, string text, IReadOnlyList<Attachment>? attachments, CancellationToken ct) =>
@@ -488,7 +488,8 @@ public sealed partial class AiSession : IDisposable
         if (p is { HasExited: false } && _ready) return;
         if (p is not { HasExited: false })
         {
-            if (!AiModel.IsAvailable) throw new InvalidOperationException("Qutra를 쓰려면 설정에서 모델을 내려받으세요 (RAM 64GB 이상).");
+            if (!AiModel.IsInstalled) throw new InvalidOperationException("Qutra를 쓰려면 설정에서 모델을 내려받으세요.");
+            if (AiModel.LoadRefusal() is { } refusal) throw new InvalidOperationException(refusal);
             int port = FreePort();
             _baseUrl = $"http://127.0.0.1:{port}";
             // Any local process (or web page) could otherwise use this server: it answers only to the key of this start.
