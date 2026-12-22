@@ -7,7 +7,8 @@ namespace Quicklight;
 internal static class UiMotion
 {
     public const int Quick = 120, Standard = 180, Expand = 280;
-    public static bool Enabled => SystemParameters.ClientAreaAnimation;
+    // Remote Desktop switches the Windows animation setting off for its session whatever the user chose, so there it is not asked.
+    public static bool Enabled => SystemParameters.ClientAreaAnimation || SystemParameters.IsRemoteSession;
 
     public static void Fade(UIElement element, double to, int duration = Standard, Action? completed = null)
     {

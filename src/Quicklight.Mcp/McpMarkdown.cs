@@ -61,7 +61,9 @@ public static class McpMarkdown
     {
         sb.Append("- **").Append(Escape(r.Title)).Append("**");
         var detail = new List<string>();
-        if (r.RevealPath is { } p) detail.Add($"`{Code(p)}`");
+        // Apps and settings show what `open` takes, as a model reads only this text: a Store app and a settings page have
+        // no RevealPath, and a shortcut app's RevealPath is its exe, which is not what Enter runs.
+        if ((r.Kind is ResultKind.App or ResultKind.Setting ? r.Target : r.RevealPath) is { } p) detail.Add($"`{Code(p)}`");
         else if (!string.IsNullOrWhiteSpace(r.Subtitle)) detail.Add(Escape(r.Subtitle.Replace("   ·   ", " · ")));
         if (r.Modified is { } m) detail.Add(m.ToString("yyyy-MM-dd HH:mm"));
         if (r.Size is { } s) detail.Add(Size(s));

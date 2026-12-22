@@ -65,6 +65,25 @@ public class McpServerTests
         Assert.Contains("Visual Studio Code", r["result"]!["content"]![0]!["text"]!.GetValue<string>());
     }
 
+    /// <summary>The model reads only the text, so what `open` takes has to be in it.</summary>
+    [Theory]
+    [InlineData("메모장", @"shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App")]
+    [InlineData("블루투스", "ms-settings:bluetooth")]
+    public async Task Search_text_shows_the_target_to_open(string query, string target)
+    {
+        var r = await Create().HandleAsync(Call(4, "search", new JsonObject { ["query"] = query }));
+        Assert.Contains($"`{target}`", r!["result"]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Search_text_shows_an_apps_shortcut_not_its_exe()
+    {
+        var app = new AppEntry("Visual Studio Code", [new AppPart(AppPartKind.Shortcut, @"C:\x\Code.lnk"), new AppPart(AppPartKind.Exe, @"C:\x\Code.exe")]);
+        var server = new McpServer(new SearchEngine(new QuicklightSettings(), new UsageStore(null), new AppProvider([app])), null, new McpServer.Options(true));
+        var r = await server.HandleAsync(Call(4, "search", new JsonObject { ["query"] = "vsc" }));
+        Assert.Contains(@"`C:\x\Code.lnk`", r!["result"]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Search_kind_filter_and_validation()
     {

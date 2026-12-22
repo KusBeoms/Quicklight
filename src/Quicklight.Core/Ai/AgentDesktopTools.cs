@@ -33,7 +33,7 @@ public sealed partial class AgentDesktopTools : IAgentTools
             Schema([("ref", "string", "입력란 ref"), ("text", "string", "넣을 텍스트")], "ref", "text"), ToolRisk.Irreversible),
         new("ui_press", "키 조합을 누릅니다. 예: return, tab, ctrl+s. 위험한 단축키(alt+f4, win+r 등)는 거절됩니다.",
             Schema([("keys", "string", "키 조합"), ("app", "string", "대상 앱 이름 (생략하면 맨 앞 창)")], "keys"), ToolRisk.Irreversible),
-        new("ui_launch", "프로그램을 실행합니다. 실행 파일의 전체 경로가 필요합니다.", Schema([("path", "string", "절대 경로")], "path"), ToolRisk.Write),
+        new("ui_launch", "open이 거절하는 실행 파일을 실행합니다. 설치된 앱은 이 도구가 아니라 search 결과의 경로를 open으로 여세요. 실행 파일의 전체 경로가 필요합니다.",Schema([("path", "string", "절대 경로")], "path"), ToolRisk.Write),
     ];
 
     public int Priority => 90; // operating the screen is the last resort

@@ -378,6 +378,8 @@ dotnet run --project bench\Quicklight.Bench -c Release -- image bench\results\v1
 
 ## MCP 서버
 
-`Quicklight.exe --mcp` 는 stdio MCP 서버입니다 (프로토콜 2025-06-18, 2025-03-26, 2024-11-05). 런처와 같은 exe이며, 런처가 켜져 있는지와 관계없이 따로 동작합니다. 각 도구의 텍스트 응답은 런처 화면을 마크다운으로 옮긴 형태이고, 같은 데이터를 `structuredContent` JSON으로도 함께 보냅니다.
+`Quicklight.exe --mcp` 는 stdio MCP 서버입니다 (프로토콜 2025-06-18, 2025-03-26, 2024-11-05). 런처와 같은 exe이며, 런처가 켜져 있는지와 관계없이 따로 동작합니다. 각 도구의 텍스트 응답은 런처 화면을 마크다운으로 옮긴 형태이고, 같은 데이터를 `structuredContent` JSON으로도 함께 보냅니다. Qutra는 텍스트만 읽으므로, `search` 텍스트의 앱과 설정 줄에는 `open` 에 넘길 `target`(바로 가기, `shell:AppsFolder\…`, `ms-settings:…`)을 씁니다 (파일의 위치가 아니라).
+
+화면 애니메이션은 Windows 의 애니메이션 설정(`UiMotion.Enabled`)을 따릅니다. 원격 데스크톱 세션은 Windows 가 그 설정을 끄므로 설정과 관계없이 켭니다.
 
 `open` 도구는 문서, 폴더, http(s) URL, `ms-settings:`, 색인된 앱만 허용합니다. 색인된 앱은 그 앱의 스토어 앱, 바로 가기, 실행 파일 경로를 말하고, 설치 파일과 제거 프로그램은 들어가지 않습니다. 그 밖의 실행 파일, 스크립트, 바로가기, 네트워크 경로는 거부합니다 (AI가 속아서 프로그램을 실행하지 않도록).
