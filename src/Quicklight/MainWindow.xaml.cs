@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     const double PillWidth = 720;        // the search pill, and the card except on the app screen
     const double AppCardWidth = 940;     // the card on the app screen: nine tile columns (the window leaves space for it)
     const double ClipCardWidth = 840;    // the card on the clipboard screen
+    const double WindowWidth = AppCardWidth + 2 * ShadowMargin; // the window's Width in the XAML
     const double BackdropPad = 48;       // DIPs captured beyond the panel so the blur near its edges has real content
     const double BackdropBlur = 14;      // blur strength (Gaussian sigma) of the backdrop, in DIPs
 
@@ -161,7 +162,7 @@ public partial class MainWindow : Window
         var (work, scale, hz) = NativeUi.MonitorUnderCursor();
         if (Math.Clamp(hz, 30, 500) != _frameRate) _blink = null;
         _frameRate = Math.Clamp(hz, 30, 500);
-        int windowWidthPx = (int)(Width * scale);
+        int windowWidthPx = (int)(WindowWidth * scale);
         int x = work.Left + (work.Width - windowWidthPx) / 2;
         int panelTop = work.Top + Math.Max(0, (int)((work.Height - MaxPanelHeight * scale) / 2));
         int margin = (int)(ShadowMargin * scale);
@@ -177,17 +178,19 @@ public partial class MainWindow : Window
             Status.Text = ""; // a one-off message (e.g. a launch error) must not outlive the opening it was shown in
         }
 
-        // Snapshot the screen under the panel before the window covers it (skipped when still fading out: it would capture itself).
-        if (!IsVisible && Backdrop.Visibility == Visibility.Visible)
-            CaptureBackdrop(x + margin, panelTop, (int)((Width - 2 * ShadowMargin) * scale), work.Bottom - panelTop, scale);
-
         // Start invisible: otherwise the panel flashes fully opaque until the animation's first frame.
         Shell.BeginAnimation(OpacityProperty, null);
         Shell.Opacity = 0;
         BarGrid.Opacity = 1;
         _hiding = false; // shown again mid fade-out: removing the fade above means its Completed never fires
         NativeUi.Move(Handle, x, y);
+        // Width too, every time: a remote session changing the display scale can keep the window's pixel size, which
+        // WPF takes over as a new, smaller Width (988 → 494 at 200%) that would stay and clip the panel.
+        Width = WindowWidth;
         Height = (work.Bottom - y) / scale;
+        // Snapshot the screen under the panel before the window covers it (skipped when still fading out: it would capture itself).
+        if (!IsVisible && Backdrop.Visibility == Visibility.Visible)
+            CaptureBackdrop(x + margin, panelTop, (int)((WindowWidth - 2 * ShadowMargin) * scale), work.Bottom - panelTop, scale);
         MakeTransparent();
         Show();
         // Center again by the width the window really got: crossing to a monitor with another scale moves it, and Windows
