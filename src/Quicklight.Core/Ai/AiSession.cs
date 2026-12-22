@@ -20,7 +20,7 @@ public sealed partial class AiSession : IDisposable
 {
     static readonly TimeSpan IdleStop = TimeSpan.FromMinutes(10);
     const int KeepMessages = 24;
-    const int MaxSteps = 12;        // model calls per question; each may ask for tools
+    const int MaxSteps = 100;       // model calls per question; each may ask for tools
     const int MaxToolChars = 5000;  // what one tool result may add to the 32k-token context
     const int MaxTextFileBytes = 64 * 1024;
     const int MaxImageBytes = 8 << 20;

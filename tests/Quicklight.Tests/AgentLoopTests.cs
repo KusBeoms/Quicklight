@@ -321,7 +321,7 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public async Task Stops_after_twelve_steps()
+    public async Task Stops_after_a_hundred_steps()
     {
         var tools = new FakeTools(Read());
         var handler = new Scripted(Call("look")); // asks for the tool forever
@@ -331,8 +331,8 @@ public class AgentLoopTests
         var reply = await session.AskAsync(conv, "x", null, default);
 
         Assert.True(reply.IsError);
-        Assert.Equal(12, handler.Requests.Count);
-        Assert.Equal(12, tools.Calls.Count);
+        Assert.Equal(100, handler.Requests.Count);
+        Assert.Equal(100, tools.Calls.Count);
         Assert.Equal(AiState.Error, states[^1]);
         Assert.Same(reply, conv.Messages[^1]);
     }
